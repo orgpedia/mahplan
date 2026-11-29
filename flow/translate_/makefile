@@ -21,7 +21,7 @@ flow := src/flow.yml
 defer := $(CURDIR)/review/tmp/defer.jsonl
 export DOCFLOW_DEFER ?= $(defer)
 
-.PHONY: all values input flow count batch validate issues explain check export output report pilot review
+.PHONY: all values input flow count batch validate issues explain restamp check export output report pilot review
 
 # everything (the template's §G4a): the flow (what Gemini would be asked waits for make batch), the checks, the
 # pilot's page (review/translate/pilot.html) when src/pilot.txt names GRs
@@ -56,6 +56,11 @@ validate: values
 
 issues: values
 	$(docflow) issues $(flow) > logs/info.issues.tsv
+
+# the GovDoc files moved to chains on the output (orgpedia/doc docflow.md §P7): no step run, nothing paid, what explain
+# says stays as it was; a step that runs again and makes the same output then re-runs nothing after it
+restamp: values
+	$(docflow) restamp $(flow)
 
 explain: values
 	$(docflow) explain $(flow) > logs/info.explain.log

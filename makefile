@@ -40,7 +40,7 @@ tasks := build_doc_ build_glossary_ translate_
 # make review TASK=<task>: which task's review make review opens
 TASK ?= build_doc_
 
-.PHONY: help install upgrade dev update_from_copier list_recent list_all list_text_all pull_common pull_hf import input flow review scorecard export output push_hf clean_images clean_pdfs check studio
+.PHONY: help install upgrade dev update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow review scorecard export output push_hf clean_images clean_pdfs check studio
 
 help:
 	$(info Please use 'make <target>', where <target> is one of)
@@ -60,6 +60,7 @@ help:
 	$(info                 (PDFS_FROM=<folder>: the PDFs that folder has are linked, only the rest fetched))
 	$(info   import        LFS/ into import/ (the listed PDFs, unique by content; the sources; the data) and export/)
 	$(info                 (the tasks' earlier GovDoc files and paid answers); each task links its own input/ in make flow)
+	$(info   restamp       the GovDoc files moved to chains on the output, no step run (before flow, after an update))
 	$(info   flow          run every task, each making all the next one reads: $(tasks))
 	$(info                 (not while department.yml has a setting not decided: null); Gemini is never called: a task)
 	$(info                 says what waits and its cost, and make -C flow/<task> batch sends it (paid))
@@ -183,6 +184,13 @@ import:
 input: import  # the old name (a repo made before November 18)
 
 .PHONY: $(addprefix flow/,$(tasks))
+# the GovDoc files of build_doc_ and translate_ moved to chains on the output (orgpedia/doc docflow.md §P7): no step
+# run, nothing paid; a step that runs again and makes the same output then re-runs nothing after it. Before make flow,
+# after update_from_copier; run again it changes nothing
+restamp:
+	$(run) make -C flow/build_doc_ restamp
+	$(run) make -C flow/translate_ restamp
+
 flow: $(addprefix flow/,$(tasks))
 $(addprefix flow/,$(tasks)):
 	$(run) make -C $@

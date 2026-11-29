@@ -62,7 +62,12 @@ flow:
   # The three steps find the same tables: they share the table settings (a YAML anchor).
   - name: lines
     task: ruled_lines
-    config: {settings: &rules {vertical_strategy: lines, horizontal_strategy: lines, scans: true}}
+    # white_fills: a shape drawn only in white or transparent (Word's white paragraph shading behind each line) is not
+    # a rule: references, a preamble and a copy list were read as tables (mahagri fixes 12-14; docflow.md §D4b)
+    # short_parts: lines stop at the rules of a table's one row at a page's foot too, which the layout joins to the next
+    # page's part (mahagri fix 17; docflow.md §D4d)
+    config: {settings: &rules {vertical_strategy: lines, horizontal_strategy: lines, scans: true, white_fills: ignore},
+             short_parts: join}
   - name: layout
     task: pdftable_finder
     # the digital-signature stamp is set in Myriad Pro. A line starting with a list marker, or with
@@ -75,7 +80,21 @@ flow:
     config:
       settings: *rules
       join_cut: 1.45
+      # a change of boldness starts a block only at a line end: a bold amount or phrase inside a paragraph stays in it
+      # (mahagri: ~1,080 paragraphs cut so in 717 GRs from 2020; docflow.md §D4a, the template's decision 47)
+      bold_breaks: line_end
       furniture_fonts: [MyriadPro-Regular]
+      # the running header on the pages after the first: the order line, which seldom reads as page 1's masthead line
+      # ("शासन आदेशः क्रमांकः पसंप्र-२०२०/…" under "क्रमांक : क्र. पसंप्र-२०२०/…") and is printed once in a two-page GR;
+      # by its form (the kind and क्रमांक, then a number with a slash), and near page 1's line (docflow.md §D4c,
+      # mahagri fix 15: ~990 such headers in the flow, ~140 cutting a paragraph or a table)
+      header_patterns:
+        - '^\W*(?:शासन\s*)*(?:(?:निर्णय|निणगय|निणणय|आदेश|परिपत्रक|शु(?:द्ध|ध्द)[िी]पत्रक|पूरक\s*पत्र|पुरक\s*पत्र|ज्ञापन)\s*[:ःः]?\s*)?क्रमांक\s*[:ःः\-–]?\s*\S[^\n]*?[\d०-९]\s*/'
+      repeat_near: true
+      # a table's one row at a page's foot joins the next page's part, whose grid may stand at another margin
+      # (mahagri fix 17; docflow.md §D4d)
+      short_parts: join
+      columns_moved: true
       # out of the flow anywhere on the page: "please turn over" ((कृ.मा.प.), (P.T.O.); 523 lines in 501 GRs) and
       # the Government Central Press's form codes (एच-797 (13000+40-8-94) अ., ROTA/H-2062 (4950+50-01-2008)-1;
       # 819 lines in 510 GRs), nearly all at the page's foot (review/furniture/). The press's name alone
@@ -85,21 +104,28 @@ flow:
         - '^[^\n]{0,30}?(?:एच|H)\s*[-−–]?\s*[\d०-९]{2,5}\s*\(\s*[\d०-९][\d०-९,+\s\-]{4,30}\)[^\n]{0,6}$'
       markers:
         - '^[(\[]?([\d०-९]{1,3}|[a-zA-Z]|[ivxIVX]{1,4}|[अ-ह])[.)\]]'
+      # the headings start a block only when bold, after a line that could end one anyway, or in a heading's form
+      # (a label, then a colon, a dash, a comma or nothing more): not a sentence that wraps before "परिशिष्ट-ए मध्ये" or
+      # "वाचा क्र.०५ अन्वये" (mahagri fix 16: 121 cuts in 108 GRs; docflow.md §D4e)
+      heading_markers:
         - '^\W*विषय\s*[:ःः\-–]'
         - '^\W*महाराष्ट्र\s*शासन(?![ऀ-ॿ])(?!\s*पुरस्कृत)'
-        - '^\W*(?:संदर्भ|संदभव|संदभभ|वाचा|पहा|READ|Read)(?![ऀ-ॿ])\s*(?:[:ःः\-–—.]|$)'
-        - '^\W*(?:वाचा|पहा)(?![ऀ-ॿ])'
-        - '^\W*प्रस्तावना(?![ऀ-ॿ])'
-        - '^\W*(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|निणणय|निणमय|निणवय|निणगय|निणय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरकपत्र|पुरकपत्र)(?![ऀ-ॿ])\s*(?:[:ःः\-–—.]+(?!\s*(?:क्र|सं\.|सांकेत))|$)'
-        - '^\W*(?:\S+\s+){0,2}राज्यपाल\s*(?:यांच्या|यांचे)\s*(?:आदेशानुसार|नावाने|नांवाने)'
-        - '^\W*(?:प्रत|प्रती|प्रति|प्रतिलिपी|प्रतिलीपी)(?![ऀ-ॿ])\s*(?:[,:ःः\-–—]|$|माहिती|रवाना|अग्रेषित|\.\s*$|[ऀ-ॿ\-]*सह(?![ऀ-ॿ])\s*(?:[,:ःः\-–—.]|$))'
-        - '^\W*(?:परिशिष्ट|परीशिष्ट)(?![ऀ-ॿ])'
+        - '^\W*(?:सं?दर्भ|संदभव|संदभभ|वाचा|पहा|READ|Read)(?!(?!ः)[ऀ-ॿ])\s*(?:[:ःः\-–—.]|$)'
+        - '^\W*(?:वाचा|पहा)(?!(?!ः)[ऀ-ॿ])'
+        - '^\W*प्रस्तावना(?!(?!ः)[ऀ-ॿ])'
+        - '^\W*(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|निणणय|निणमय|निणवय|निणगय|निणय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरकपत्र|पुरकपत्र)(?!(?!ः)[ऀ-ॿ])\s*(?:[:ःः\-–—.]+(?!\s*(?:क्र|सं\.|सांकेत))|$)'
+        - '^\W*(?:\S+\s+){0,2}राज्यपाल\s*(?:यांच्या|यांचे)\s*(?:आदेशानुसार|नावाने|नांवाने)(?:\s*व\s*(?:ना[ंँ]?वाने|आदेशानुसार))?'
+        - '^\W*(?:प्रत|प्रती|प्रति|प्रतिलिपी|प्रतिलीपी)(?!(?!ः)[ऀ-ॿ])\s*(?:[,:ःः\-–—]|$|माहिती|रवाना|अग्रेषित|\.\s*$|[ऀ-ॿ\-]*सह(?![ऀ-ॿ])\s*(?:[,:ःः\-–—.]|$))'
+        - '^\W*(?:परिशिष्ट|परीशिष्ट)(?!(?!ः)[ऀ-ॿ])'
   - name: tables
     task: pdftable_cells
-    config: {settings: *rules, header_rows: auto}
+    # a row reading as data (a serial number first, or mostly numbers) is no header; a running header in the table's
+    # frame is no row of it (docflow.md §D4c, §D4d)
+    config: {settings: *rules, header_rows: auto, data_rows: true, furniture_rows: drop}
   - name: table_check
     task: ruled_table_check
-    config: {settings: *rules}
+    # serials that start above 1 or skip: rows missing (core:table_rows_missing, docflow.md §D4d)
+    config: {settings: *rules, serials: true}
 
   # The GR as one document (annexures stay in it, as core:annexure), its id from the GR code it
   # prints ("सांकेतांक २०२४०३०७१८३९२९०३०१"), or else the one in its URL.
@@ -140,7 +166,7 @@ flow:
                 - '(?:^|\s)महाराष्ट्र\s*शासन\W*${masthead_names}'
                 - '(?i)^\W*government\s+of\s+maharashtra'
                 - '^\W*(?:महाराष्ट्र\s*\S{1,8}\s*,?\s*)?${masthead_names}\W*$'
-                - '^\W*(?:(?:महाराष्ट्र\s*शासन\W*)?${masthead_names}\W*)?(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|निणणय|निणमय|निणवय|निणगय|निणय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरकपत्र|पुरकपत्र)(?![ऀ-ॿ])\s*[,.]?\s*(?<![ऀ-ॿ.])(?:क्रमांक|क्रमाांक|क्रममांक|क्रमाक|कुमांक|क्र\s*\.|कु\s*\.|क्र(?=\s))'
+                - '^\W*(?:(?:महाराष्ट्र\s*शासन\W*)?${masthead_names}\W*)?(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|निणणय|निणमय|निणवय|निणगय|निणय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरक\s*पत्र|पुरक\s*पत्र)(?:\s*शु(?:द्ध|ध्द)[िी]पत्रक?)?(?!(?!ः)[ऀ-ॿ])\s*[,.]?\s*(?<![ऀ-ॿ.])(?:क्रमांक|क्रमाांक|क्रममांक|क्रमाक|कुमांक|क्र\s*\.|कु\s*\.|क्र(?=\s))'
                 - '(?i)^\W*(?:government\s+)?(?:resolution|circular|notification|corrigendum|memorandum|order)\s*No\b'
                 - '^\W*क्रमांक\s*[:ःः\-–]'
               end_after: '(?:दिनांक|तारीख|दि\.|[Dd]ated)\s*[:ःः\-–]*\s*[^\n]{0,30}?[\d०-९]{4}'
@@ -151,23 +177,27 @@ flow:
               again_start: ['(?i)^\W*government\s+of\s+maharashtra']
             - label: "gr:references"
               after: ["core:masthead"]
-              # "वाचा", "पहा", and PWD's "पहावे :-" (474 GRs from 2020)
-              start: ['^\W*(?:संदर्भ|संदभव|संदभभ|संदभण|वाचा|पहा|पहावे|वाचावे|पडा)(?![ऀ-ॿ])\s*(?:[:ःः\-–—.]|$|[\d०-९(])',
-                      '^\W*(?:वाचा|पहा|पहावे|वाचावे)(?![ऀ-ॿ])',
+              # "वाचा", "पहा", and PWD's "पहावे :-" (474 GRs from 2020); "सदर्भ", without the anusvara (mahagri fix 10)
+              start: ['^\W*(?:सं?दर्भ|संदभव|संदभभ|संदभण|वाचा|पहा|पहावे|वाचावे|पडा)(?!(?!ः)[ऀ-ॿ])\s*(?:[:ःः\-–—.]|$|[\d०-९(])',
+                      '^\W*(?:वाचा|पहा|पहावे|वाचावे)(?!(?!ः)[ऀ-ॿ])',
                       '^\W*(?:READ|Read|Ref(?:erence)?s?)\s*(?:[:\-–—.]|[\d(])']
               # an entry: numbered, or citing an order or a letter, and not a long paragraph
-              continues: '(?s)^(?=.{0,400}$)(?:\W*[(\[]?(?:[\d०-९]{1,2}|[a-zA-Zअ-ह]|[ivxIVX]{1,4})\s*[.)\]]|.*(?<![ऀ-ॿ])(?:क्र|क्रमांक|दि|दिनांक|पत्र|अधिसूचना|निर्णय|परिपत्रक)(?![ऀ-ॿ])|.*(?:No\.|[Dd]ated))'
+              continues: '(?s)^(?:(?=(?:.*?(?<![ऀ-ॿ])(?:क्र|दि)\s*\.){4}).{0,1500}$|(?=.{0,400}$)(?:\W*[(\[]?(?:[\d०-९]{1,2}|[a-zA-Zअ-ह]|[ivxIVX]{1,4})\s*[.)\]]|.*(?<![ऀ-ॿ])(?:क्र|क्रमांक|दि|दिनांक|पत्र|अधिसूचना|निर्णय|परिपत्रक)(?![ऀ-ॿ])|.*(?:No\.|[Dd]ated)))'
+              # references printed in columns, read as a table, go on in them; what is left between them and the
+              # preamble is theirs, not a decision (mahagri fix 13; docflow.md §D3a)
+              tables_continue: true
+              goes_on_before: ["gr:preamble"]
               then: "gr:decision"
             - label: "gr:preamble"
               after: ["core:masthead", "gr:references"]
-              start: ['^\W*(?:प्रस्तावना|प्रस्तावणा)(?![ऀ-ॿ])', '(?i)^\W*preamble']
+              start: ['^\W*(?:प्रस्तावना|प्रस्तावणा)(?!(?!ः)[ऀ-ॿ])', '(?i)^\W*preamble']
             # "शासन निर्णय :", "शासन निर्णय :- राज्य शासनाने…", "शासन निर्णय शासन असे…"; not the masthead's
             # "शासन निर्णय क्रमांक", "शासन निर्णय :- क्र. …" or "शासन निर्णय - बीडीजी-२०१०/…" (its number after a dash,
             # PWD's 2010-2025; not a date, "शुद्धीपत्रक - दिनांक ०१/०९/२०१४"), nor a reference's "शासन निर्णय, वित्त विभाग"
             - label: "gr:decision"
               after: ["core:masthead", "gr:references", "gr:preamble"]
               start:
-                - '^\W*(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|निणणय|निणमय|निणवय|निणगय|निणय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरकपत्र|पुरकपत्र)(?![ऀ-ॿ])(?:\s*[:ःः\-–—.]++(?!\s*(?:क्र|सं\.|सांकेत)|\s*(?:${masthead_names}\W*(?:क्रमांक|क्र\s*\.)?\W*)?(?!दिनांक|दि\s*\.)[ऀ-ॿA-Za-z]{1,12}[\s\-–.]*[\d०-९][\d०-९.,]*\s?(?:प्र\s*\.?\s*क्र\s*\.?\s*[\d०-९]+\s?)?/)|\s*$|\s+(?![^\n]{0,30}?(?:क्रमांक|क्र\s*[.:ः]))(?![:ःः\-–—.]|क|सं|सां|सम|दि|,|वि\.|${masthead_words}|No))'
+                - '^\W*(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|निणणय|निणमय|निणवय|निणगय|निणय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरक\s*पत्र|पुरक\s*पत्र)(?:\s*शु(?:द्ध|ध्द)[िी]पत्रक?)?(?!(?!ः)[ऀ-ॿ])(?:\s*[:ःः\-–—.]++(?!\s*(?:क्र|सं\.|सांकेत)|\s*(?:${masthead_names}\W*(?:क्रमांक|क्र\s*\.)?\W*)?(?!दिनांक|दि\s*\.)[ऀ-ॿA-Za-z]{1,12}[\s\-–.]*[\d०-९][\d०-९.,]*\s?(?:प्र\s*\.?\s*क्र\s*\.?\s*[\d०-९]+\s?)?/)|\s*$|\s+(?![^\n]{0,30}?(?:क्रमांक|क्र\s*[.:ः]))(?![:ःः\-–—.]|क|सं|सां|सम|दि|,|वि\.|${masthead_words}|No))'
                 - '(?i)^\W*(?:government\s+)?(?:resolution|order|circular|memorandum|notification|corrigendum)\s*(?:[:\-–—.]|$)'
             - label: "core:signature_block"
               after: ["core:masthead", "gr:references", "gr:preamble", "gr:decision"]
@@ -179,9 +209,10 @@ flow:
                 - '(?i)\bby\s+order\s+and\s+in\s+the\s+name\s+of\s+the\s+governor'  # glued to the paragraph before
                 # a signatory's name alone in brackets, with initials ("( सु. भा. बलमे )"): a circular signed
                 # by an office, without the Governor's order
-                - '(?s)^\W*[(\[]\s*(?:श्रीम(?:ती)?\.?\s*|श्री\.?\s*|डॉ\.?\s*)?(?:[ऀ-ॿ]{1,3}\s*\.\s*){1,3}[ऀ-ॿ]{2,15}\s*[)\]](?=.{0,120}$)'
+                - '(?s)^\W*[(\[]\s*(?!रु\s*\.|रुपये)(?![^)\]]*(?:लाख|कोटी|हजार|टन|क्र\s*\.|[\d०-९]))(?:श्रीम(?:ती)?\.?\s*|श्री\.?\s*|डॉ\.?\s*)?(?:[ऀ-ॿ]{1,3}\s*\.\s*){1,3}[ऀ-ॿ]{2,15}\s*[)\]](?=.{0,120}$)'
               # the name and post: short blocks, not the copy list's "प्रति महालेखापाल, …"
-              continues: '(?s)^(?=.{0,150}$)(?!\W*(?:प्रत|प्रती|प्रति)(?![ऀ-ॿ]))'
+              # and a digital signature's block, however long ("Digitally signed by …", "DN: CN = …": mahagri 202001221637588601)
+              continues: '(?s)^(?:(?=.{0,150}$)(?!\W*(?:प्रत|प्रती|प्रति)(?![ऀ-ॿ]))|.*Digitally\s+signed|.*\bDN\s*:)'
               max_blocks: 5
               then: "core:cc_list"
             - label: "core:cc_list"
@@ -189,7 +220,7 @@ flow:
               start:
                 # "प्रत सहपत्रासह," (with the enclosures), "प्रत गोषवा-यासह,", "प्रत.": PWD, 49 GRs of 2007-2010 whose copy
                 # list was read as the decision's
-                - '^\W*(?:प्रत|प्रती|प्रति|प्रतिलिपी|प्रतिलीपी|प्रतिलिपि)(?![ऀ-ॿ])\s*(?:[,:ःः\-–—]|$|माहिती|रवाना|अग्रेषित|पुढील|सर्व|आवश्यक|योग्य|\.\s*$|[ऀ-ॿ\-]*सह(?![ऀ-ॿ])\s*(?:[,:ःः\-–—.]|$))'
+                - '^\W*(?:प्रत|प्रती|प्रति|प्रतिलिपी|प्रतिलीपी|प्रतिलिपि)(?!(?!ः)[ऀ-ॿ])\s*(?:[,:ःः\-–—]|$|माहिती|रवाना|अग्रेषित|पुढील|सर्व|आवश्यक|योग्य|\.\s*$|[ऀ-ॿ\-]*सह(?![ऀ-ॿ])\s*(?:[,:ःः\-–—.]|$))'
                 - '(?i)^\W*cop(?:y|ies)\s+(?:to|forwarded|submitted)'
                 - '^\W*To\s*,?\s*$'
               # it ends at its footnote ("* पत्राद्वारे", by letter), at a table, or at a long block of prose (a sentence
@@ -198,6 +229,9 @@ flow:
               end_after: '\*\s*पत्रा(?:द्व|व्द)ार'
               continues: '(?s)^(?:\W*[(]?[\d०-९]{1,2}\s*[).]\s*[ऀ-ॿ]|(?!(?=.{250}).*(?:(?:आहे|आहेत|येईल|यावे|यावी|यावा|करावी|करावे|करावा|आले|आली|आलेली|आलेले)\s*[.।]|\b(?:is|are|shall|will|has\s+been|have\s+been)\b)))'
               ends_at_table: true
+              # an annexure's title starting the next page (a heading, or just above a table) is not the copy list's
+              # (mahagri fix 11; docflow.md §D3a)
+              ends_at_page_heading: true
               then: "core:annexure"
             - label: "core:annexure"
               after: ["core:signature_block", "core:cc_list"]
@@ -208,10 +242,12 @@ flow:
                 # क्र.ज्येष्ठता-२०२३/…, दि. १० जुलै, २०२४ संवर्गाचे नाव …", a seniority list; "… दि.०७/१०/२०२१ सोबतचे"), with
                 # more after its date; not a running header, which ends at the date or prints none
                 - '(?s)^\W*(?:${masthead_names}\W*)?(?:शासन\s*)?(?:निर्णय|परिपत्रक|आदेश|अधिसूचना|शु(?:द्ध|ध्द)[िी]पत्रक)\W*(?:${masthead_names}\W*)?(?:क्रमांक|क्र\s*\.)(?=.{0,120}?(?:दिनांक|दि\s*\.)\s*[^\n]{0,20}?[\d०-९]{4}\W*?\s+\S)'
-                - '^\W*(?:परिशिष्ट्?ट?|परीशिष्ट|परिशिष्ठ|प्रपत्र|नमुना)(?![ऀ-ॿ])'
+                - '^\W*(?:परिशिष्ट्?ट?|परीशिष्ट|परिशिष्ठ|प्रपत्र|नमुना)(?!(?!ः)[ऀ-ॿ])'
+                # "विवरणपत्र "अ"", "विवरणपत्र-१", "विवरणपत्र क्र. २" (mahagri 202003021728480701: read as the copy list's)
+                - '^\W*विवरण\s*पत्र\s*(?:[-–:]\s*|क्र\s*\.\s*)?["“”''‘’(]?\s*(?:[अ-ह](?![ऀ-ॿ])|[\d०-९]{1,2}(?![\d०-९])|[A-Za-z]\b)'
                 # "सहपत्र", "सहपत्र - अ", "जोडपत्र-१", "सहपत्र क्र. १"; not a signature's note of what it encloses, the word,
                 # a separator and a word ("सहपत्र - विवरणपत्र", "सहपत्र :- वेळापत्रक", "सहपत्र- वरीलप्रमाणे एकूण ४ पृष्ठे")
-                - '^\W*(?:सहपत्र|जोडपत्र)(?![ऀ-ॿ])(?!\s*[:ःः\-–—]+\s*(?!(?:एक|दोन|तीन|चार|पाच|सहा|सात|आठ)(?![ऀ-ॿ]))[ऀ-ॿ]{2})'
+                - '^\W*(?:सहपत्र|जोडपत्र)(?!(?!ः)[ऀ-ॿ])(?!\s*[:ःः\-–—]+\s*(?!(?:एक|दोन|तीन|चार|पाच|सहा|सात|आठ)(?![ऀ-ॿ]))[ऀ-ॿ]{2})'
                 - '(?i)^\W*(?:annexure|appendix|schedule|accompaniment|form)\b'
                 # the same headings spaced out by the text layer, alone in a short block ("प्र पत्र", "जो ड प त्र")
                 - '(?s)^(?=.{0,40}$)(?!\W*(?:परिशिष्ट|सहपत्र|प्रपत्र|जोडपत्र))\W*(?:प\s*रि\s*शि\s*ष्ट|स\s*ह\s*प\s*त्र|प्र\s*प\s*त्र|जो\s*ड\s*प\s*त्र)(?![ऀ-ॿ])'
@@ -239,7 +275,15 @@ flow:
         - {pattern: *order_no_en, within: "gr:subject", unless: "gr:order_number",
            groups: {kind: {label: "gr:order_kind", type: text}, number: {label: "gr:order_number", type: identifier}}}
         # else its kind from the heading of the decision ("ज्ञापन :")
-        - {pattern: '^\W*(?P<kind>(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|निणणय|निणमय|निणवय|निणगय|निणय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरकपत्र|पुरकपत्र))(?![ऀ-ॿ])\s*(?:[:ःः\-–—.]|$)', within: "gr:decision",
+        - {pattern: '^\W*(?P<kind>(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|निणणय|निणमय|निणवय|निणगय|निणय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरक\s*पत्र|पुरक\s*पत्र)(?:\s*शु(?:द्ध|ध्द)[िी]पत्रक?)?)(?!(?!ः)[ऀ-ॿ])\s*(?:[:ःः\-–—.]|$)', within: "gr:decision",
+           unless: "gr:order_kind", groups: {kind: {label: "gr:order_kind", type: text}}}
+        # else a heading the layout left at the end of a masthead block ("दिनांक : ०७ . ०८.२०२० शासन आदेशः", mahagri
+        # 202008101259108101)
+        - {pattern: '(?:^|\s)(?P<kind>(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरक\s*पत्र|पुरक\s*पत्र)(?:\s*शु(?:द्ध|ध्द)[िी]पत्रक?)?)(?!(?!ः)[ऀ-ॿ])\s*[:ःः\-–—]+\s*$', within: "core:masthead",
+           unless: "gr:order_kind", groups: {kind: {label: "gr:order_kind", type: text}}}
+        # else the closing line, "सदर शासन आदेश महाराष्ट्र शासनाच्या www.maharashtra.gov.in या संकेतस्थळावर …" (most GRs
+        # since about 2010 have it, not all)
+        - {pattern: 'सदर\s+(?P<kind>(?:(?:शासन|कार्यालयीन)\s*)?(?:निर्णय|आदेश|परिपत्रक|अधिसूचना|अधिसुचना|शु(?:द्ध|ध्द)[िी]पत्रक?|ज्ञापन|पूरक\s*पत्र|पुरक\s*पत्र)(?:\s*शु(?:द्ध|ध्द)[िी]पत्रक?)?)\s+(?:महाराष्ट्र\s+)?शासनाच्या[^।\n]{0,60}?संके?तस्थळावर',
            unless: "gr:order_kind", groups: {kind: {label: "gr:order_kind", type: text}}}
         - {pattern: '(?:सांकेत|संकेत)ा?ं?क\s*(?:क्रमांक|क्र\s*\.?)?\s*[:ः]?\s*(?P<code>[\d०-९]{14,20})',
            groups: {code: {label: "gr:gr_code", type: identifier}}}

@@ -26,7 +26,7 @@ export STUDIO_ROOT ?= $(abspath $(CURDIR)/../../..)
 # make studio: a Studio of this task alone, which can run the flow again (r); on a port of its own
 PORT ?= 8811
 
-.PHONY: all values input listed import flow validate issues scorecard explain expect check export output repeats tables studio review
+.PHONY: all values input listed import flow validate issues scorecard explain restamp expect check export output repeats tables studio review
 
 # everything, the files the tasks after it read included (the template's §G4a): the run, then the reports
 all: import flow validate repeats tables issues scorecard
@@ -86,6 +86,11 @@ issues: values
 # every other department's scorecard (the repos next to this one) and this one's last
 scorecard: issues
 	$(run) mahdept report scorecard --studio http://localhost:$(STUDIO_PORT)/
+
+# the GovDoc files moved to chains on the output (orgpedia/doc docflow.md §P7): no step run, nothing paid, what explain
+# says stays as it was; a step that runs again and makes the same output then re-runs nothing after it
+restamp: values
+	$(docflow) restamp $(flow)
 
 # what a run would do, step by step, counted (logs/info.explain.log has every file's)
 explain: values
