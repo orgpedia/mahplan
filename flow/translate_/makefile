@@ -21,11 +21,12 @@ flow := src/flow.yml
 defer := $(CURDIR)/review/tmp/defer.jsonl
 export DOCFLOW_DEFER ?= $(defer)
 
-.PHONY: all values input flow count batch validate issues explain restamp check export output report pilot review
+.PHONY: all values input flow count batch validate issues explain restamp accept estimates check export output report pilot review
 
 # everything (the template's §G4a): the flow (what Gemini would be asked waits for make batch), the checks, the
 # pilot's page (review/translate/pilot.html) when src/pilot.txt names GRs
-all: flow validate issues pilot
+# the issues are a step of the flow (decision 52); make validate checks files changed by hand
+all: flow pilot
 
 values:
 	@$(run) mahdept values
@@ -35,10 +36,14 @@ input:
 	@$(run) mahdept inputs --task translate_
 
 # docflow run exits 1 when some files failed or wait for a batch (failed.txt): the rest is kept
+# before a run estimated longer than this, docflow run asks at a terminal (decision 52; unattended, it only logs it)
+ASK_OVER ?= 30m
 flow: values input logs
 	@mkdir -p review/tmp
 	@rm -f $(defer)
-	$(docflow) run $(flow) $(if $(QUIET),--progress off) > logs/info.log; rc=$$?; test $$rc -le 1 || exit $$rc; \
+	$(docflow) run $(flow) --ask-over $(ASK_OVER) $(if $(QUIET),--progress off) > logs/info.log; rc=$$?; \
+	test $$rc -ne 4 || { echo "flow: not started (estimated over ASK_OVER=$(ASK_OVER); the estimate: logs/info.log)"; exit 4; }; \
+	test $$rc -le 1 || exit $$rc; \
 	n=$$(test -f $(defer) && wc -l < $(defer) | tr -d ' ' || echo 0); \
 	test $$n -eq 0 || echo "flow: $$n requests wait for a batch (make count: what it would send; make batch: send it, paid)"
 
@@ -59,6 +64,18 @@ issues: values
 
 # the GovDoc files moved to chains on the output (orgpedia/doc docflow.md §P7): no step run, nothing paid, what explain
 # says stays as it was; a step that runs again and makes the same output then re-runs nothing after it
+# a change the person knows does not reach some steps' output (a step added before them, a setting that changes nothing
+# here): their new stamps recorded as met, nothing run (orgpedia/doc docflow.md §P26d; decision 52); make flow then
+# passes over them. STEPS=a..b (from a to b in the flow) or a,b. Wrong: docflow run --force <step> runs it again
+accept: values
+	@test -n "$(STEPS)" || { echo "make accept STEPS=a..b (the steps from a to b in src/flow.yml; or a,b)"; exit 2; }
+	$(docflow) accept $(flow) --steps $(STEPS)
+
+# the rates make flow's estimate is made with, fitted from this task's run logs into conf/estimates.yml (docflow.md
+# §P26e); brought back into the template when a big run has measured them
+estimates: values
+	$(docflow) estimates $(flow) --update
+
 restamp: values
 	$(docflow) restamp $(flow)
 

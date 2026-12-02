@@ -26,10 +26,12 @@ export STUDIO_ROOT ?= $(abspath $(CURDIR)/../../..)
 # make studio: a Studio of this task alone, which can run the flow again (r); on a port of its own
 PORT ?= 8811
 
-.PHONY: all values input listed import flow validate issues scorecard explain restamp expect check export output repeats tables studio review
+.PHONY: all values input listed sources import import_listed flow validate issues scorecard explain restamp accept estimates warmup_studio expect check export output repeats tables studio review
 
 # everything, the files the tasks after it read included (the template's §G4a): the run, then the reports
-all: import flow validate repeats tables issues scorecard
+# the issues, repeats and tables are steps of the flow (decision 52): make flow writes them; docflow validate left the
+# run (the runner checks every file it saves): make validate checks files changed by hand
+all: import flow scorecard
 
 # the department's values the flow puts in (flow.yml: values), from department.yml
 values:
@@ -39,57 +41,88 @@ values:
 input: listed
 	@$(run) mahdept inputs --task build_doc_
 
-# the repo's list of GRs, import/pdfs.txt: gone after make clean_pdfs (the repo's), and then nothing here that reads the
-# PDFs runs (its input/pdfs/ links lead nowhere) until make list_all pull_hf import, in the repo's folder
+# the repo's list of GRs, import/pdfs.txt: gone after make clean_pdfs (the repo's), and then import, which reads the
+# PDFs (its input/pdfs/ links lead nowhere), waits for make list_all pull_hf import, in the repo's folder; make flow
+# runs without them when no step that will run needs one (sources, below)
 listed:
 	@test -s ../../import/pdfs.txt || { echo "build_doc_: no import/pdfs.txt (make clean_pdfs took the PDFs away):" \
 	  "make list_all pull_hf import first, in the repo's folder; translate_ runs without them (make -C flow/translate_)"; exit 1; }
 
-import: listed values input logs
+# make flow without import/pdfs.txt (make clean_pdfs took the PDFs away): it runs when no step that will run opens a
+# PDF (docflow explain --needs-source: every page's shapes are in the GovDoc files, docflow.md §D4f), and otherwise
+# stops naming the GRs whose PDF it needs (a new GR, a text step that runs again, a word fixed on a scanned page, a GR
+# read before the shapes step): make list_all pull_hf import first (mahgrs.md §W18; the template's decision 50)
+sources: values logs
+	@test -s ../../import/pdfs.txt && exit 0; \
+	need=$$($(docflow) explain $(flow) --needs-source 2>/dev/null) || exit $$?; \
+	test -z "$$need" && { echo "build_doc_: no PDFs here, and none needed: the steps that will run read the GovDoc files"; exit 0; }; \
+	echo "build_doc_: $$(echo "$$need" | wc -l | tr -d ' ') GRs need their PDF for this run (make clean_pdfs took the PDFs away):"; \
+	echo "$$need" | head -20 | sed 's/^/  /'; \
+	echo "  make list_all pull_hf import first, in the repo's folder; translate_ runs without them (make -C flow/translate_)"; exit 1
+
+# without import/pdfs.txt there is nothing new to import (make, and so make flow at the repo's level, go on to the flow)
+import: values logs
+	@if test -s ../../import/pdfs.txt; then $(MAKE) --no-print-directory import_listed; \
+	else echo "build_doc_: no import/pdfs.txt, nothing new to import"; fi
+
+import_listed: listed values input logs
 	$(docflow) import $(flow) > logs/info.import.log
 
 # In a terminal, docflow run says on the screen how far it is and about how long is left (the summary goes to
-# logs/info.log); QUIET=1 silences it. docflow run exits 1 when some files failed (failed.txt): the rest is kept, linked and checked, and the next
-# make flow runs only what failed; any other error stops here.
+# logs/info.log); QUIET=1 silences it. docflow run exits 1 when some files failed (failed.txt): the rest is kept, linked
+# and checked, and the next make flow runs only what failed; any other error stops here.
 #
-# The pages read whole by OCR go to IndicOCR by batch (orgpedia/doc specs/mahgrs.md §W16): the text step runs with
-# its IndicOCR requests deferred (DOCFLOW_DEFER: logs/deferred.jsonl, the images beside it), docflow batch sends them
-# to the gateway (paid: the count and cost in logs/info.batch.log; it stops make when the gateway is out of money),
-# and the step runs again; a page with a block cut off is asked again, so twice. Then mahdept ocr pick names the
-# doubtful pages Cloud Vision reads, within cloud_vision_budget (department.yml), in conf/overrides/text/, and the
-# whole flow runs. Files still waiting for IndicOCR (a page the gateway failed) fail; make flow again sends them.
-DEFER := logs/deferred.jsonl
-text_run = DOCFLOW_DEFER=$(DEFER) $(docflow) run $(flow) --steps import..text --progress off >> logs/info.text.log; \
-	rc=$$?; test $$rc -le 1 || exit $$rc
-# nothing deferred by the first text pass (a run with ocr: none, or every answer in the call cache): no batch and no
-# second or third pass, each of which would only find every file's stamp the same (about 0.2 s a GR)
-deferred := test ! -s $(DEFER) ||
-flow: listed values logs
-	@rm -rf logs/deferred.jsonl logs/deferred.jsonl.files; : > logs/info.text.log; : > logs/info.batch.log
-	$(text_run)
-	$(deferred) $(docflow) batch $(flow) $(DEFER) >> logs/info.batch.log
-	$(deferred) $(text_run)
-	$(deferred) $(docflow) batch $(flow) $(DEFER) >> logs/info.batch.log
-	$(deferred) $(text_run)
-	$(run) mahdept ocr pick > logs/info.pick.log && cat logs/info.pick.log
-	DOCFLOW_DEFER=$(DEFER) $(docflow) run $(flow) $(if $(QUIET),--progress off) > logs/info.log; rc=$$?; test $$rc -le 1 || exit $$rc; \
-	test $$rc -eq 0 || echo "flow: $$(wc -l < failed.txt | tr -d ' ') files failed (failed.txt; why: grep ERROR logs/info.log); make flow again runs only them"
+# The paid rounds are docflow's (orgpedia/doc docflow.md §P11e): the pages IndicOCR reads go by batch, sent and
+# collected by docflow run --batches (its ledger: batches.json, committed), the waiting GRs run again when their
+# answers are back; it waits for batches BATCH_WAIT at most (a GR still waiting is in waiting.txt: make flow again
+# collects it). Cloud Vision reads the pages the budget chose (budget_ocr, within cloud_vision_budget). Gemini is not
+# in this task.
+BATCH_WAIT ?= 2h
+# before a run estimated longer than this, docflow run asks at a terminal (decision 52; unattended, it only logs it)
+ASK_OVER ?= 30m
+flow: sources values logs
+	$(docflow) run $(flow) --batches --batch-wait $(BATCH_WAIT) --ask-over $(ASK_OVER) $(if $(QUIET),--progress off) > logs/info.log; \
+	rc=$$?; test $$rc -ne 4 || { echo "flow: not started (estimated over ASK_OVER=$(ASK_OVER); the estimate: logs/info.log)"; exit 4; }; \
+	test $$rc -le 1 || exit $$rc; \
+	test $$rc -eq 0 || echo "flow: $$(wc -l < failed.txt | tr -d ' ') files failed (failed.txt; why: grep ERROR logs/info.log); make flow again runs only them"; \
+	test ! -s waiting.txt || echo "flow: $$(wc -l < waiting.txt | tr -d ' ') GRs wait for a batch (waiting.txt): make flow again collects them"
 
 validate: values
 	$(docflow) validate $(flow) > logs/info.validate.log
 
-# every issue, one row each, with its page and details
+# every issue, one row each, with its page and details (make flow writes it, as the step issues_report; this, by hand)
 issues: values
 	$(docflow) issues $(flow) > logs/info.issues.tsv
 
 # how the run went, for a person to read before committing: review/setup/scorecard.html (and .txt, .json), beside
 # every other department's scorecard (the repos next to this one) and this one's last
-scorecard: issues
+scorecard:
 	$(run) mahdept report scorecard --studio http://localhost:$(STUDIO_PORT)/
+
+# the page images Studio shows rendered in advance, the GRs from FROM on (mahdept studio warmup), so a GR opens at once
+# in make review; a GR already rendered is passed over without reading it
+FROM ?= 2020
+warmup_studio: values
+	$(run) mahdept studio warmup --from $(FROM)
 
 # the GovDoc files moved to chains on the output (orgpedia/doc docflow.md §P7): no step run, nothing paid, what explain
 # says stays as it was; a step that runs again and makes the same output then re-runs nothing after it
+# pdf_text's runs taken over by the steps that replace it (docflow adopt, once; nothing read or paid), then the
+# files moved to chains on the output (docflow.md §P7, §P21)
+# a change the person knows does not reach some steps' output (a step added before them, a setting that changes nothing
+# here): their new stamps recorded as met, nothing run (orgpedia/doc docflow.md §P26d; decision 52); make flow then
+# passes over them. STEPS=a..b (from a to b in the flow) or a,b. Wrong: docflow run --force <step> runs it again
+accept: values
+	@test -n "$(STEPS)" || { echo "make accept STEPS=a..b (the steps from a to b in src/flow.yml; or a,b)"; exit 2; }
+	$(docflow) accept $(flow) --steps $(STEPS)
+
+# the rates make flow's estimate is made with, fitted from this task's run logs into conf/estimates.yml (docflow.md
+# §P26e); brought back into the template when a big run has measured them
+estimates: values
+	$(docflow) estimates $(flow) --update
+
 restamp: values
+	$(docflow) adopt $(flow) > logs/info.adopt.log
 	$(docflow) restamp $(flow)
 
 # what a run would do, step by step, counted (logs/info.explain.log has every file's)

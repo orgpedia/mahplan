@@ -30,9 +30,9 @@ export STUDIO_ROOT ?= $(abspath $(CURDIR)/../../..)
 PDFS_DIR ?= ../../import/pdfs
 today := $(shell date +%Y-%m-%d)
 
-.PHONY: all values input candidates sheets marks count batch review check export
+.PHONY: all values input flow candidates sheets marks count batch review check export estimates logs
 
-all: input candidates sheets marks count
+all: input flow marks count
 
 values:
 	@$(run) mahdept values
@@ -40,15 +40,26 @@ values:
 input: values
 	@$(run) mahdept inputs --task build_glossary_
 
-# the officers who sign, the table cells, the copy lists (review/glossary/), and the names page for make review
-candidates: values
-	$(run) mahdept glossary candidates
+flow := src/flow.yml
+docflow := $(run) docflow
+# before a run estimated longer than this, docflow run asks at a terminal (decision 52; unattended, it only logs it)
+ASK_OVER ?= 30m
+# the candidates (officers, table cells, copy lists: review/glossary/, and the names page for make review) and the
+# department's sheets (the names and the fixed sentences found, beside other departments' translations), as report
+# steps (src/flow.yml; decision 52, orgpedia/doc docflow.md §P26f): each GR read once, when it changed; then the short
+# sentences. `mahdept glossary candidates`, `glossary build`, `memory build` still make each by hand, reading every GR
+flow: input logs
+	$(docflow) run $(flow) --ask-over $(ASK_OVER) $(if $(QUIET),--progress off) > logs/info.log; rc=$$?; \
+	test $$rc -ne 4 || { echo "flow: not started (estimated over ASK_OVER=$(ASK_OVER); the estimate: logs/info.log)"; exit 4; }; \
+	test $$rc -le 1 || exit $$rc
+	@test output/memory/candidates_short.tsv -nt output/memory/candidates.tsv || $(run) mahdept memory short
+candidates sheets: flow  # the old names
 
-# the department's sheets: the names and the fixed sentences found, beside other departments' translations
-sheets: values
-	$(run) mahdept glossary build
-	$(run) mahdept memory build
-	$(run) mahdept memory short
+estimates: values
+	$(docflow) estimates $(flow) --update
+
+logs:
+	@mkdir -p logs
 
 # a person's marks in review/glossary/top.tsv taken in (x: leave the name out, never translated; or the right
 # English), then the most used names not yet read written there again

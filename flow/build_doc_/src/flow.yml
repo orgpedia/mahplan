@@ -26,6 +26,7 @@ data: {profiles: "${profiles}"}  # src/data/profiles/<version>.json; the registr
 # status record (../output/<name>.status.json) saying why. Difficult documents among them go here, by file id (the
 # portal's URLs do not end in the file's name): file id -> reason.
 exclude: {}
+image_pages: {tag: text_layer, value: bad}  # the pages read as images, counted in each GR's status record (docflow.md §P26a)
 
 flow:
   - name: import
@@ -33,29 +34,66 @@ flow:
     config: {paths: ["../input/pdfs/*/*.pdf"], portal: mh_gr, publisher: Government of Maharashtra,
              sources: ../input/sources.json, max_pages: "${max_pages}"}
 
-  # The text layer through unipdf: Unicode for Devanagari fonts, styles, what the PDF said as
-  # original_text. Scanned pages, and text in legacy fonts or invisible (a scanner's OCR layer), read
-  # by OCR: a page that is nearly all such text whole, by IndicOCR (Bodhan AI, on our gateway:
-  # OCR_API_KEY), its words on Tesseract's boxes; else the boxes alone, by Tesseract; only those words
-  # replace the text layer's. The pages IndicOCR is doubtful on are read by Google Cloud Vision instead,
-  # within the department's cloud_vision_budget, the newest GRs first: mahdept ocr pick names them in
-  # conf/overrides/text/ (make flow runs it; orgpedia/doc specs/docflow.md §T5, mahgrs.md §W16).
-  # Answers are kept in responses/, so a page is paid for once.
+  # The text layer through unipdf: Unicode for Devanagari fonts, styles, what the PDF said as original_text. Text in
+  # legacy fonts or invisible (a scanner's OCR layer) read by OCR: the boxes alone by Tesseract, or, on a page that is
+  # nearly all such text, the page by IndicOCR (Bodhan AI, on our gateway: OCR_API_KEY) keeping only the boxes' words.
+  # A page with no usable text layer (a scan, its text painted over, a lost reph) is left to page_ocr below
+  # (orgpedia/doc docflow.md §T6, Part T; the template's decision 51). Answers are kept in responses/: paid once.
   - name: text
-    task: pdf_text
-    # reph: a page that lost its reph (core:text_broken_reph) read by OCR; covered: a scan drawn over the scanner's
-    # own OCR layer (PWD's GRs of 2001-2013) read by OCR, the text under it left (docflow.md Part T)
-    # ocr: indic, or gcv for the departments already read by Cloud Vision (Finance, Public Works, Parliamentary
-    # Affairs: department.yml's ocr; mahgrs.md §W16)
+    task: pdf_words
+    # reph: a page that lost its reph is read whole; covered: a scan drawn over the scanner's own OCR layer (PWD's
+    # GRs of 2001-2013); ocr: indic, or gcv for the departments read by Cloud Vision (department.yml's ocr)
     config: {ocr: "${ocr}", languages: [mar, eng], reph: ocr, covered: ocr}
-    # retries: Cloud Vision or IndicOCR unavailable for a moment (a 503) is tried again, the pages read kept. later:
-    # the GRs whose pages need Cloud Vision (not yet in the call cache) are put back and read after every other GR is
-    # done (orgpedia/doc specs/docflow.md §P11a); IndicOCR's pages come by batch (make flow, DOCFLOW_DEFER)
-    context: {retries: 3, later: [gcv]}
+    context: {retries: 3, pay: [indic]}
+    adopts: {step: text, pages: own}  # pdf_text's runs taken over once (make restamp: docflow adopt)
 
-  # Devanagari words the text layer gave wrongly, page by page.
+  # Each page's text layer good or bad: bad when it gave no usable words, so the page is read whole.
+  - name: text_kind
+    task: text_layer_kind
+
+  # The bad pages read whole by IndicOCR (or Cloud Vision, department.yml's ocr), its words on Tesseract's boxes: a
+  # candidate for the page's words (GovDoc §8.8), by batch (make flow: docflow run --batches).
+  - name: page_ocr
+    task: page_ocr
+    applies_to: {tag: {text_layer: bad}}
+    config: {engine: "${ocr}", languages: [mar, eng]}
+    context: {retries: 3, pay: [indic]}
+    adopts: {step: text, pages: whole, where: {engine: "${ocr}"}}
+
+  # The pages IndicOCR is doubtful on (it and Tesseract agree on under 0.6 of the words, or a block was cut off),
+  # then, over every GR of the department, as many as cloud_vision_budget holds, the newest GRs first, the cut-off
+  # pages first, then the lowest agreement; the pages Cloud Vision read before kept first (was mahdept ocr pick).
+  - name: ocr_doubt
+    task: ocr_agreement
+    needs: [page_ocr]
+  - name: budget_ocr
+    task: budget_tagger
+    config: {tag: ocr_doubt, writes: ocr_budget, budget: "${cloud_vision_budget}", price: 0.0015, first: cut_off,
+             detail: agreement, keep_engine: gcv}
+
+  # Cloud Vision on the pages the budget chose: a candidate too.
+  - name: gcv_page
+    task: page_ocr
+    applies_to: {tag: {ocr_budget: "yes"}}
+    config: {engine: gcv, languages: [mar, eng]}
+    context: {retries: 3, later: [gcv]}
+    adopts: {step: text, pages: whole, where: {engine: gcv}}
+
+  # Each page's words: Cloud Vision's where it read, else IndicOCR's, else the text layer's; a person may pick
+  # otherwise in Studio.
+  - name: words
+    task: pick
+    candidates: [gcv_page, page_ocr, text]
+
+  # Devanagari words read wrongly, page by page.
   - name: text_check
     task: deva_check
+
+  # Each page's drawn lines and boxes (and, on a page read by OCR, the rules seen in its image and its tilt), read once
+  # into the GovDoc file: the table steps below read them there, so a layout fix runs without the PDFs
+  # (orgpedia/doc docflow.md §D4f, mahgrs.md §W18; the template's decision 50).
+  - name: shapes
+    task: pdf_shapes
 
   # Lines that stop at a table's rules, then the tables (pdfplumber's finder, ported: ruling.py)
   # with paragraphs, headings and the pages' furniture around them, then each table's cells.
@@ -343,3 +381,13 @@ flow:
   # tables, every value pointing at its words) is made from its GovDoc file when a report asks (mahdept.exports, with
   # the portal's record from ../input/sources.json for what the text does not give); nothing is kept in ../output/
   # but the GovDoc files and the status records.
+
+  # The reports, as steps (the template's decision 52; orgpedia/doc docflow.md §P26f, tool kind report): each GR read
+  # once, when it changed, for all three; their rows kept in ../cache/ (../output/ when small), their files written
+  # once after the GRs, as the commands wrote them (make issues, make repeats, make tables still make each by hand).
+  - name: issues_report
+    task: issues_report  # every issue, one row each: ../logs/info.issues.tsv (the scorecard reads it)
+  - name: repeats_report
+    task: repeats_report  # ../logs/repeats.txt, ../output/set_aside.txt, ../review/benchmark/
+  - name: tables_report
+    task: tables_report  # ../review/tables/columns.tsv

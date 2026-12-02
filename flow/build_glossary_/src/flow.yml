@@ -1,0 +1,19 @@
+# build_glossary_'s flow (the template's decision 52; orgpedia/doc docflow.md §P26f): its lists made by report steps over
+# build_doc_'s GovDoc files (../input/govdoc/, a link each, with its status record, made by make input): each GR read
+# once, when it changed, for all three; their rows kept in cache/ (or output/ when small). A task of reports only keeps
+# no status record a GR: its rows say what it saw (build_doc_'s file's hash). The paid English round and the compiled
+# registry stay make targets after it (make count, make batch).
+storage: {layout: task}
+flow:
+  - name: import
+    task: import_govdoc
+    config: {files: ../input/govdoc, layer: glossary}  # no layer is written: the reports only read
+  # the officers who sign, the table cells, the copy lists (review/glossary/), and the names page for make review
+  - name: candidates
+    task: glossary_candidates_report
+  # the department's sheets: the copy lists' names (glossary) and the fixed sentences (memory), beside other
+  # departments' translations
+  - name: glossary
+    task: glossary_build_report
+  - name: memory
+    task: memory_build_report
