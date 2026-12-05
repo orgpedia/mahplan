@@ -17,6 +17,7 @@ export
 endif
 
 run := uv run --no-sync
+$(shell mkdir -p logs)  # git-ignored, so a fresh clone has none; every target that runs docflow writes there
 docflow := $(run) docflow
 flow := src/flow.yml
 # the machine's one Studio (orgpedia/doc studio.md §S8): make review asks it to open this task, starting it if none

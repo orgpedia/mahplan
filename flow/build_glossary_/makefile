@@ -22,6 +22,7 @@ export
 endif
 
 run := uv run --no-sync
+$(shell mkdir -p logs)  # git-ignored, so a fresh clone has none; every target that runs docflow writes there
 # the machine's one Studio (orgpedia/doc studio.md §S8), for every department under STUDIO_ROOT (the repository's parent)
 STUDIO_PORT ?= 8810
 export STUDIO_ROOT ?= $(abspath $(CURDIR)/../../..)

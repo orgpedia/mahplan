@@ -16,6 +16,7 @@ export
 endif
 
 run := uv run --no-sync
+$(shell mkdir -p logs)  # git-ignored, so a fresh clone has none; every target that runs docflow writes there
 docflow := $(run) docflow
 flow := src/flow.yml
 defer := $(CURDIR)/review/tmp/defer.jsonl
