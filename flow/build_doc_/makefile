@@ -86,7 +86,8 @@ flow: sources values logs
 	rc=$$?; test $$rc -ne 4 || { echo "flow: not started (estimated over ASK_OVER=$(ASK_OVER); the estimate: logs/info.log)"; exit 4; }; \
 	test $$rc -le 1 || exit $$rc; \
 	test $$rc -eq 0 || echo "flow: $$(wc -l < failed.txt | tr -d ' ') files failed (failed.txt; why: grep ERROR logs/info.log); make flow again runs only them"; \
-	test ! -s waiting.txt || echo "flow: $$(wc -l < waiting.txt | tr -d ' ') GRs wait for a batch (waiting.txt): make flow again collects them"
+	test ! -s waiting.txt || echo "flow: $$(wc -l < waiting.txt | tr -d ' ') GRs wait for a batch (waiting.txt): make flow again collects them"; \
+	test ! -s failed_before.txt || echo "flow: $$(wc -l < failed_before.txt | tr -d ' ') more GRs failed in an earlier run (failed_before.txt: their status records)"
 
 validate: values
 	$(docflow) validate $(flow) > logs/info.validate.log
