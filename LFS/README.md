@@ -1,18 +1,22 @@
 # The large files
 
 Kept out of git. `LFS/mahGRs/` holds what was pulled from the HuggingFace dataset `Orgpedia/mahGRs`
-(orgpedia/doc `specs/mahgrs.md` §W6), at the dataset's own paths:
+(orgpedia/doc `specs/mahgrs.md` §W6; the crawler's layout, `import.md` 1.1, the template's decision 55), at the
+dataset's own paths:
 
-* `infos/<dept>/`: the crawler's records (urlinfos/, uploadinfos/, pdfinfos/), fetched by `make pull` for
-  every department the list names
-* `pdfs/<dept>/<YYYY-MM>.zip`: a month's PDFs (`<name>.pdf` inside), and `pdfs/<dept>/<dept>_files.txt`, every PDF
-  the archives hold (`<YYYY-MM>/<name>.pdf`), which `make list_all` / `list_recent` list from; `make pull` fetches the
-  list and the months `import/pdfs.txt` needs,
-  `make import` takes out the PDFs the flow reads (into `../import/pdfs/`). A loose `pdfs/<dept>/<YYYY-MM>/<name>.pdf`
-  is a link `make pull PDFS_FROM=<folder>` made, or a PDF pulled before the dataset was packed; it is used first.
-* `jsons/<dept>/<task>/<YYYY-MM>.zip` and `<dept>_<task>_files.txt`: each task's JSON records packed the same way, by
-  `make push` (`mahdept jsons`), from `export/<task>/`, and uploaded from here
-* later: `govdocs/`, `runs/`, `indexes/`
+* `infos/<dept>/<kind>/<YYYY>.jsonl`: the crawler's records, six kinds (urlinfos, downloadinfos, pdfinfos, hfinfos,
+  waybackinfos, archiveinfos), fetched by `make list_all` (hfinfos) and `make pull_hf` for every department the list
+  names; `make list_all` / `list_recent` list the GRs whose PDF the hfinfos say is on the dataset
+* `pdfs/<dept>/<YYYY-MM>.zip`: a month's PDFs (`<name>.pdf` inside, stored); `pdfs/<dept>/<dept>_index.tsv`, each
+  PDF's zip, first and last byte, size and SHA-1, read at the commit in `pdfs/<dept>/revision.txt`; `make pull_hf`
+  (`mahdept pull`) brings each listed PDF: a month's few by range requests, loose (`pdfs/<dept>/<YYYY-MM>/<name>.pdf`),
+  else the month's zip; a loose PDF may be a link `PDFS_FROM=<folder>` made (only when its SHA-1 agreed). `make import`
+  puts them in `../import/pdfs/<dept>/`, checked again
+* `govdocs/<dept>/<task>/<YYYY-MM>.zip`, `<dept>_<task>_files.txt` and `<dept>_<task>_index.tsv`: each task's GovDoc
+  files or layers, a zip a month of the GR's date, packed by `make push_hf` from `export/<task>/` with their index, and
+  uploaded from here
+* `responses/<dept>/<task>/<YYYY-MM>.zip`: each task's paid answers, a zip a month they were paid for
+* `flow/<dept>/common/`: the department's lists (and the other departments', fetched by `make pull_common`)
 
 Everything here can be deleted and pulled again. `make import` makes what `import/pdfs.txt` lists ready for the
-flow. The shared lists are `../LFS/common/` (not on the dataset yet).
+flow.

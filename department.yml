@@ -9,9 +9,14 @@
 # conf/values.yml, before every docflow command. flow.yml is the same in every department. `make check` says whether
 # everything is decided and agrees.
 
-# the crawler's code (mahgetNewGRs/depts.txt): its folders on HuggingFace and in LFS/; its records (urlinfos/,
-# uploadinfos/) are copied by make import out of LFS/mahGRs/infos/mahplan/ into import/infos/
+# the crawler's code (mahgetNewGRs3's depts.yml and depts-new.yml): its folders on HuggingFace and in LFS/; its
+# records (urlinfos/, hfinfos/, pdfinfos/ and the rest) are copied by make import out of LFS/mahGRs/infos/mahplan/
+# into import/infos/mahplan/ (the template's decision 55)
 code: mahplan
+
+# the portal lists GRs under this code until 2026-06-23 (it marks the department "Till 23-June-2026"): list_recent
+# finds nothing new after it, the weekly list_all still runs, for GRs posted late
+until: "2026-06-23"
 
 # department, or trial: a pseudo department for a new task (the template's spec §G10); a trial's import/pdfs.txt is
 # written by hand, and it never pushes

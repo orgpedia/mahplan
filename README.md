@@ -24,13 +24,14 @@ department.yml                        the department's settings, rendered from t
 .env                                  credentials and settings, never committed (cp env.example .env)
 import/                               what comes in, made ready from LFS/ by make import (not committed but pdfs.txt in a trial)
   pdfs.txt                            the GRs every step works from: <dept>/<YYYY-MM>/<name>, one a line
-  pdfs/<YYYY-MM>/<name>.pdf           every listed PDF, out of its month's zip, unique by content
-  infos/<kind>/<YYYY>.jsonl           the crawler's records, copied out of LFS/mahGRs/infos/<dept>/ (make import)
-  src/                                sources.json, duplicates.txt, missing.txt (written by make import)
+  pdfs/<dept>/<YYYY-MM>/<name>.pdf    every listed PDF, out of its month's zip, checked by its SHA-1, unique by content
+  infos/<dept>/<kind>/<YYYY>.jsonl    the crawler's records, six kinds, copied out of LFS/mahGRs/infos/<dept>/ (make import)
+  src/                                missing.txt, bad.txt (written by make import)
 export/                               what goes out: each task's GovDoc files and paid answers (not committed; make push_hf)
 flow/
   build_doc_/                         the core task: PDF to GovDoc file (spec.md); it reads and writes only its own folder
-    input/                            links (make input): pdfs/<YYYY-MM>/<name>.pdf, sources.json, scorecards/ (committed)
+    input/                            links (make input): pdfs/<YYYY-MM>/<name>.pdf, infos/urlinfos/<YYYY>.jsonl,
+                                      scorecards/ (committed)
     src/                              flow.yml (the same in every department), prompts/, expected/ (the samples); data/
     conf/                             <name>.edits.yml: a person's fixes (the reviewer's), values.yml (from department.yml),
                                       set_aside.txt (GRs a person sets aside, with a reason)

@@ -2,7 +2,8 @@
 # ../spec.md). The same file in every department: what is the department's own comes from
 # ../conf/values.yml
 # (below). Paths are relative to this file: the PDFs are ../input/pdfs/<YYYY-MM>/, links by name to the department's
-# PDFs in the repo's import/pdfs/ (make input); the portal's records ../input/sources.json, a link to import/src/.
+# PDFs in the repo's import/pdfs/<dept>/ (make input); the portal's records the crawler's urlinfos,
+# ../input/infos/urlinfos/<YYYY>.jsonl, links to import/infos/<dept>/urlinfos/ (the template's decision 55).
 # The task keeps its own files, with no working store (orgpedia/doc docflow.md §N9): the storage setting below.
 # Settings here are collection-wide: nothing is set for one document. Mistakes are found by
 # checkers and fixed by a person in the reviewer (recorded as edits in ../conf/), not by
@@ -29,10 +30,18 @@ exclude: {}
 image_pages: {tag: text_layer, value: bad}  # the pages read as images, counted in each GR's status record (docflow.md §P26a)
 
 flow:
+  # Each GR's portal record from the crawler's urlinfos, by its code (the PDF's name), into its GovDoc file's
+  # source.record under the keys it had before, with the Marathi title and department name added (orgpedia/doc
+  # docflow.md §N34 item 9; mahdept's RECORD_MAP is the same map). A record changed on the portal is put in the file
+  # again; no step runs for it.
   - name: import
     task: import_manifest
     config: {paths: ["../input/pdfs/*/*.pdf"], portal: mh_gr, publisher: Government of Maharashtra,
-             sources: ../input/sources.json, max_pages: "${max_pages}"}
+             records: ["../input/infos/urlinfos/*.jsonl", "../input/infos/urlinfos/*/*.jsonl"], url_field: source_url,
+             record_map: {Title: title_en, "Title (Marathi)": title_mr, "G.R. Date": record_date,
+                          Department Name: department_listed_en, "Department Name (Marathi)": department_listed_mr,
+                          Unique Code: record_key},
+             max_pages: "${max_pages}"}
 
   # The text layer through unipdf: Unicode for Devanagari fonts, styles, what the PDF said as original_text. Text in
   # legacy fonts or invisible (a scanner's OCR layer) read by OCR: the boxes alone by Tesseract, or, on a page that is
@@ -379,7 +388,7 @@ flow:
 
   # No export step (November 19, orgpedia/doc docflow.md §N16 item 7): each GR's export (its fields, parts, text and
   # tables, every value pointing at its words) is made from its GovDoc file when a report asks (mahdept.exports, with
-  # the portal's record from ../input/sources.json for what the text does not give); nothing is kept in ../output/
+  # the portal's record, the file's source.record, for what the text does not give); nothing is kept in ../output/
   # but the GovDoc files and the status records.
 
   # The reports, as steps (the template's decision 52; orgpedia/doc docflow.md §P26f, tool kind report): each GR read

@@ -10,6 +10,11 @@
 
 dept := mahplan
 kind := department
+# a department of June 24, 2026: the code it was made out of (department.yml's parent; orgpedia/doc mahgrs.md §W19):
+# pull_common takes its lists, pull_hf its paid answers (read only)
+parent := $(shell sed -n 's/^parent: *//p' department.yml)
+comma := ,
+parent_answers := ; its parent's$(comma) read only: responses/$(parent)/
 
 # credentials and settings (GOOGLE_CLOUD_PROJECT, DOCFLOW_BATCH_BUCKET, HF_TOKEN…), never committed; see env.example
 ifneq (,$(wildcard .env))
@@ -40,7 +45,7 @@ tasks := build_doc_ build_glossary_ translate_
 # make review TASK=<task>: which task's review make review opens
 TASK ?= build_doc_
 
-.PHONY: help install upgrade dev update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio review scorecard export output push_hf clean_images clean_pdfs check studio
+.PHONY: help install upgrade dev size update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio review scorecard export output prune push_hf clean_images clean_pdfs check studio
 
 help:
 	$(info Please use 'make <target>', where <target> is one of)
@@ -50,15 +55,18 @@ help:
 	$(info   dev           the local checkouts of the code over the pinned one, for building it (make install undoes it))
 	$(info   update_from_copier  the template's files, depts.yml's settings, the code's release (copier update), then the values)
 	$(info                 (commit first: copier needs a clean repo; one target with upgrade once both settle))
-	$(info   list_recent   import/pdfs.txt: the department's GRs on HF of the current and the last month (its files list))
-	$(info   list_all      import/pdfs.txt: every GR of the department on HF (its files list, pdfs/$(dept)/$(dept)_files.txt))
+	$(info   list_recent   import/pdfs.txt: the department's GRs on HF of the current and the last month (its index))
+	$(info   list_all      import/pdfs.txt: every GR of the department on HF (its index, pdfs/$(dept)/$(dept)_index.tsv))
 	$(info   list_text_all import/pdfs.txt: only the GRs whose PDF is all text, by the crawler's pdfinfo: no scans, no image)
 	$(info                 pages, no old fonts; for a run with no OCR; set ocr: none in department.yml for it)
 	$(info   pull_common   the department's lists; the other departments' sheets (from HF))
 	$(info   pull_hf       what import/pdfs.txt lists, from the HF dataset Orgpedia/mahGRs into LFS/mahGRs/: the PDFs')
 	$(info                 months, the tasks' GovDoc files of those months, every paid answer of the department)
-	$(info                 (PDFS_FROM=<folder>: the PDFs that folder has are linked, only the rest fetched))
-	$(info   import        LFS/ into import/ (the listed PDFs, unique by content; the sources; the data) and export/)
+	$(info                 by the index: a month's few GRs by range requests, else its zip; each checked by its SHA-1)
+	$(info                 (PDFS_FROM=<folder>: the PDFs that folder has, linked when their SHA-1 agrees, copied with PDFS_COPY=1;)
+	$(info                 the rest listed and not fetched, unless PDFS_FETCH=1; DATASET_FROM=<folder>: the index and)
+	$(info                 the infos from a copy on this disk, no GovDoc file nor paid answer fetched: nothing from HF)
+	$(info   import        LFS/ into import/ (the listed PDFs checked by SHA-1, unique by content; the infos; the data) and export/)
 	$(info                 (the tasks' earlier GovDoc files and paid answers); each task links its own input/ in make flow)
 	$(info   restamp       the GovDoc files moved to chains on the output, no step run (before flow, after an update))
 	$(info   flow          run every task, each making all the next one reads: $(tasks))
@@ -72,7 +80,9 @@ help:
 	$(info   warmup_studio build_doc_'s page images rendered for Studio in advance, the GRs from FROM=2020 on)
 	$(info   scorecard     build_doc_'s scorecard again (make flow makes it): flow/build_doc_/review/setup/scorecard.html)
 	$(info   export        each task's new GovDoc files moved to export/<task>/ and linked; status records and issues)
-	$(info   push_hf       export/ packed a month to a zip in LFS/ and uploaded, with the department's lists; then commit)
+	$(info   prune         the GRs taken off the dataset (by its index): what each task made of them, listed; APPLY=1 removes)
+	$(info                 them for good (status records, GovDoc files, edits); push_hf then drops them from the zips)
+	$(info   push_hf       export/ packed a month to a zip in LFS/, each task's index, uploaded with the lists; then commit)
 	$(info   clean_images  the page images sent to IndicOCR (flow/build_doc_/logs/, and its workspace), after push_hf and git commit)
 	$(info   clean_pdfs    the PDFs and import/pdfs.txt (not while build_doc_ has failed GRs); build_doc_ then waits)
 	$(info                 for make list_all pull_hf import; translate_ runs without them: make -C flow/translate_)
@@ -110,66 +120,68 @@ update_from_copier:
 	copier update --trust --defaults
 	uv sync
 	$(run) mahdept values
+	@# the large lists a run makes again in review/ and Studio's old cache leave git (on disk, and on the dataset by
+	@# push_hf; orgpedia/doc docflow.md §N27, Dec 9); the history is left as it is
+	@git rm -r -q --cached --ignore-unmatch -- 'flow/*/.studio/*' 'flow/*/review/setup/scorecard/*' \
+	  'flow/*/review/benchmark/*' 'flow/*/review/tables/*' 'flow/*/review/glossary/*'
 
-# The records and the PDFs always come from the dataset, into LFS/mahGRs/ at its own paths: infos/<dept>/, and the
-# PDFs packed a month to an archive, pdfs/<dept>/<YYYY-MM>.zip (<name>.pdf inside), with pdfs/<dept>/<dept>_files.txt
-# listing every PDF the archives hold (<YYYY-MM>/<name>.pdf). A list target fetches the department's files list (again
-# when the dataset's copy changed) and lists only what it names: getting the PDFs is the crawler's job, not this repo's
-# (a trial's list is written by hand). pull_hf fetches the records and the files list of every department the list names,
-# then the archive of each month that holds a listed GR whose PDF is not here loose (hf fetches an archive again only
-# when the dataset's copy changed: the current month's, as GRs are added). A GR of a hand-written list the files list
-# does not name is not on the dataset: make import lists it in import/src/missing.txt. make import
-# takes the PDFs out of the archives (template spec §G4). It copies the records out of LFS/mahGRs/infos/<dept>/ into
-# import/infos/<kind>/<YYYY>.jsonl, a file each (import/ holds files, never a link to a folder: docflow.md §N25).
-# make pull_hf PDFS_FROM=<folder>: the listed PDFs that folder already has (at the dataset's paths, or by name) are
-# linked into LFS/mahGRs/pdfs/<dept>/<YYYY-MM>/, loose; only the months still missing a PDF are fetched. The folder
-# must stay: links.
+# The records and the PDFs always come from the dataset, into LFS/mahGRs/ at its own paths (the template's decision
+# 55, orgpedia/doc import.md 1.1): infos/<dept>/<kind>/<YYYY>.jsonl, six kinds; the PDFs packed a month to a zip,
+# pdfs/<dept>/<YYYY-MM>.zip (<name>.pdf inside, stored), with pdfs/<dept>/<dept>_index.tsv giving each PDF's zip, first
+# and last byte, size and SHA-1. A list target fetches the department's index and lists the GRs its zips hold (the
+# index says what the dataset has, even where a copy of the hfinfos is behind): getting the PDFs is the crawler's job,
+# not this repo's (a trial's list is written by hand). pull_hf fetches the infos of every department the list names,
+# then mahdept pull reads each one's index at the dataset's commit of the moment and brings every listed PDF not here:
+# a month's few by range requests on its zip, else the whole zip, each checked against its SHA-1, and the tasks'
+# GovDoc files of only the months export/ lacks one of. A GR the index does not name is not on the dataset:
+# make import lists it in import/src/missing.txt. make import puts each PDF in import/pdfs/<dept>/<YYYY-MM>/ (checked
+# again) and copies the infos into import/infos/<dept>/, a file each (import/ holds files, never a link to a folder:
+# docflow.md §N25). make pull_hf PDFS_FROM=<folder>: the listed PDFs that folder already has (at the dataset's paths,
+# without the department, or by name) are linked into LFS/mahGRs/pdfs/<dept>/<YYYY-MM>/ when their SHA-1 is the
+# index's; with PDFS_FROM nothing is fetched (a PDF not there fails the pull) unless PDFS_FETCH=1; PDFS_COPY=1 copies
+# instead of linking (else the folder must stay). DATASET_FROM=<folder>: a copy of the dataset's small files on this
+# disk (pdfs/<dept>/<dept>_index.tsv, revision.txt, infos/<dept>/<kind>/) read in place of HuggingFace's: with it and
+# PDFS_FROM, list_all and pull_hf ask nothing of HuggingFace (no GovDoc files nor paid answers fetched: those here
+# are used).
 list_recent list_all:
 	@test "$(kind)" != trial || { echo "$@: a trial's import/pdfs.txt is written by hand"; exit 1; }
-	@$(say) "$@: the department's files list (pdfs/$(dept)/$(dept)_files.txt) from $(HF_DATASET)"
-	@$(hf_get) pdfs/$(dept)/$(dept)_files.txt > /dev/null
+	@$(say) "$@: the department's index (pdfs/$(dept)/$(dept)_index.tsv) from $(or $(DATASET_FROM),$(HF_DATASET))"
+	@$(run) mahdept pull --index-only $(if $(DATASET_FROM),--dataset "$(DATASET_FROM)") $(if $(QUIET),> /dev/null)
 	@$(run) mahdept list --$(subst list_,,$@) $(if $(QUIET),> /dev/null)
 
 # only the GRs whose PDF is all text, by the crawler's pdfinfo (mahgrs.md §W17): the scans, the PDFs with image pages or
-# old fonts and those with no pdfinfo wait for a later run. The files list and the pdfinfos fetched from the dataset
+# old fonts and those with no pdfinfo wait for a later run. The hfinfos and the pdfinfos fetched from the dataset
 list_text_all:
 	@test "$(kind)" != trial || { echo "$@: a trial's import/pdfs.txt is written by hand"; exit 1; }
-	@$(say) "$@: the department's files list and pdfinfos from $(HF_DATASET)"
-	@$(hf_get) pdfs/$(dept)/$(dept)_files.txt > /dev/null
-	@$(hf_get) --include "infos/$(dept)/pdfinfos/*" > /dev/null
+	@$(say) "$@: the department's index and pdfinfos from $(or $(DATASET_FROM),$(HF_DATASET))"
+	@$(run) mahdept pull --index-only $(if $(DATASET_FROM),--dataset "$(DATASET_FROM)") $(if $(QUIET),> /dev/null)
+	@test -n "$(DATASET_FROM)" || $(hf_get) --include "infos/$(dept)/pdfinfos/*" > /dev/null
 	@$(run) mahdept list --text-all $(if $(QUIET),> /dev/null)
 
 pull_hf:
 	@test -f import/pdfs.txt || { echo "pull_hf: no import/pdfs.txt (make list_all or list_recent; a trial's by hand)"; exit 1; }
 	@mkdir -p import/src
-	@for d in $$($(listed) | cut -d/ -f1 | sort -u); do \
-	  $(hf_get) infos/$$d/ > /dev/null || exit 1; \
-	  $(hf_get) pdfs/$$d/$${d}_files.txt > /dev/null 2>&1 || echo "pull_hf: no pdfs/$$d/$${d}_files.txt on $(HF_DATASET)" >&2; \
+	@test -n "$(DATASET_FROM)" || for d in $$($(listed) | cut -d/ -f1 | sort -u); do \
+	  $(hf_get) --include "infos/$$d/*/*.jsonl" --exclude "infos/$$d/uploadinfos/*" > /dev/null || exit 1; \
 	done
-	@test -z "$(PDFS_FROM)" || $(run) mahdept pdfs-from "$(PDFS_FROM)"
-	@n=$$($(listed) | wc -l); \
-	$(listed) | while IFS=/ read d m g; do test -e LFS/mahGRs/pdfs/$$d/$$m/$$g.pdf || echo $$d/$$m/$$g; done \
-	  | sort > import/src/not_loose.txt; \
-	for d in $$(cut -d/ -f1 import/src/not_loose.txt | sort -u); do \
-	  f=LFS/mahGRs/pdfs/$$d/$${d}_files.txt; test ! -f $$f || sed -e "s|^|$$d/|" -e 's|\.pdf$$||' $$f; \
-	done | sort > import/src/on_dataset.txt; \
-	comm -12 import/src/not_loose.txt import/src/on_dataset.txt > import/src/in_archives.txt; \
-	cut -d/ -f1,2 import/src/in_archives.txt | sort -u | sed 's|.*|pdfs/&.zip|' > import/src/fetch.txt; \
-	h=$$((n - $$(wc -l < import/src/not_loose.txt))); a=$$(($$(wc -l < import/src/in_archives.txt))); \
-	k=$$(($$(wc -l < import/src/fetch.txt))); n=$$((n)); \
-	rm -f import/src/not_loose.txt import/src/on_dataset.txt import/src/in_archives.txt; \
-	$(say) "pull_hf: $$n GRs listed: $$h PDFs here loose, $$a in $$k monthly archives (fetched when new or changed)$$(test $$((n - h - a)) -eq 0 || echo ", $$((n - h - a)) not on the dataset (make import lists them in import/src/missing.txt)")"; \
-	test $$k -eq 0 || xargs -n 200 $(hf_get) < import/src/fetch.txt > /dev/null
+	@$(run) mahdept pull $(if $(DATASET_FROM),--dataset "$(DATASET_FROM)") $(if $(PDFS_FROM),--from "$(PDFS_FROM)") \
+	  $(if $(PDFS_COPY),--copy) $(if $(PDFS_FETCH),--fetch)
+ifdef DATASET_FROM
+	@$(say) "pull_hf: no GovDoc files nor paid answers fetched (DATASET_FROM: those in export/ and LFS/ are used)"
+else
 	@for t in $(tasks); do \
 	  f=LFS/mahGRs/govdocs/$(dept)/$$t/$(dept)_$${t}_files.txt; \
 	  $(hf_get) govdocs/$(dept)/$$t/$(dept)_$${t}_files.txt > /dev/null 2>&1 || continue; \
-	  $(listed) | cut -d/ -f2 | sort -u > import/src/months.txt; cut -d/ -f1 $$f | sort -u > import/src/have.txt; \
-	  comm -12 import/src/months.txt import/src/have.txt | sed "s|.*|govdocs/$(dept)/$$t/&.zip|"; \
-	done > import/src/fetch_govdocs.txt; rm -f import/src/months.txt import/src/have.txt; \
-	k=$$(($$(wc -l < import/src/fetch_govdocs.txt))); $(say) "pull_hf: the tasks' GovDoc files of $$k months"; \
+	  $(listed) | cut -d/ -f2 | sort -u > import/src/months.txt; \
+	  while IFS=/ read -r m n; do test -e "export/$$t/$$n" || echo "$$m"; done < $$f | sort -u > import/src/lack.txt; \
+	  comm -12 import/src/months.txt import/src/lack.txt | sed "s|.*|govdocs/$(dept)/$$t/&.zip|"; \
+	done > import/src/fetch_govdocs.txt; rm -f import/src/months.txt import/src/lack.txt; \
+	k=$$(($$(wc -l < import/src/fetch_govdocs.txt))); \
+	$(say) "pull_hf: the tasks' GovDoc files of $$k months (those export/ lacks a file of)"; \
 	test $$k -eq 0 || xargs -n 200 $(hf_get) < import/src/fetch_govdocs.txt > /dev/null
-	@$(hf_get) --include "responses/$(dept)/*" > /dev/null 2>&1 || true
-	@$(say) "pull_hf: the department's paid answers (responses/$(dept)/)"
+	@$(hf_get) --include "responses/$(dept)/*" $(if $(parent),--include "responses/$(parent)/*") > /dev/null 2>&1 || true
+	@$(say) "pull_hf: the department's paid answers (responses/$(dept)/$(if $(parent),$(parent_answers)))"
+endif
 
 # The department's own lists (flow/<dept>/common/), and every other department's sheets (with their corrections) and
 # scorecard, so a name or sentence another department has translated is taken, not paid for again (orgpedia/doc
@@ -177,11 +189,14 @@ pull_hf:
 # come with make pull_hf (responses/<dept>/).
 pull_common:
 	@$(say) "pull_common: $(dept)'s lists, the other departments' sheets, from $(HF_DATASET)"
-	@$(hf_get) > /dev/null --include "flow/$(dept)/common/*" --include "flow/*/common/glossary/mr_en*.tsv" \
-	  --include "flow/*/common/memory/mr_en*.tsv" --include "flow/*/common/scorecard.json"
+	@$(hf_get) > /dev/null --include "flow/$(dept)/common/*" $(if $(parent),--include "flow/$(parent)/common/*") \
+	  --include "flow/*/common/glossary/mr_en*.tsv" \
+	  --include "flow/*/common/memory/mr_en*.tsv" --include "flow/*/common/names/mr_en*.tsv" \
+	  --include "flow/*/common/abbreviations/mr_en*.tsv" --include "flow/*/common/scorecard.json"
 
-# LFS/ into import/ (the listed PDFs, unique by content, the sources, the records) and into export/ (the tasks'
-# earlier GovDoc files and paid answers, out of their zips); the flow's data. The tasks link their own input/.
+# LFS/ into import/ (the listed PDFs, checked against the index's SHA-1 and unique by content; the infos) and into
+# export/ (the tasks' earlier GovDoc files and paid answers, out of their zips); the flow's data. The tasks link their
+# own input/. A dataset in the old layout (no index) is refused, with what to pull.
 import:
 	$(run) mahdept import
 	$(run) mahdept data
@@ -234,7 +249,21 @@ output: export  # the old name
 # unchanged month is not uploaded again), then up, with the department's lists. It refuses while a task's output/
 # holds a large file of its own (make export first). It must succeed before git commit (orgpedia/doc docflow.md
 # §N12). Needs HF_TOKEN with write access.
-push_hf:
+# The GRs the crawler took off the dataset (an empty or corrupt PDF: no hfinfo success, or to_remove; orgpedia/doc
+# docflow.md §N34 item 14): what build_doc_ and translate_ made of each, listed (a person's edits named apart); APPLY=1
+# removes them for good, once a person has read the list. make push_hf then drops them from the zips and the indexes.
+# Paid answers stay. Reads the department's index as make list_all or pull_hf fetched it (what the zips hold).
+prune:
+	@test -s LFS/mahGRs/pdfs/$(dept)/$(dept)_index.tsv || { echo "prune: no index in LFS/mahGRs/pdfs/$(dept)/ (make list_all first)"; exit 1; }
+	@for t in build_doc_ translate_; do test ! -f flow/$$t/src/flow.yml || \
+	  (cd flow/$$t && $(run) docflow prune src/flow.yml --infos "../../LFS/mahGRs/pdfs/$(dept)/$(dept)_index.tsv" $(if $(APPLY),--apply)) || exit $$?; done
+
+# the repo's size guard (mahdept size): a staged file over 10 MB refused; a commit adding over 50 MB, a history over
+# 700 MB said (orgpedia/doc mahgrs.md §W20)
+size:
+	@$(run) mahdept size
+
+push_hf: size
 	@test "$(kind)" != trial || { echo "push_hf: a trial never pushes"; exit 1; }
 	@test -n "$(HF_TOKEN)" || { echo "push_hf: HF_TOKEN is not set (.env)"; exit 1; }
 	@test -z "$$(find flow/*/output -type f ! -name '*.status.json' ! -name set_aside.txt 2>/dev/null | head -1)" || \

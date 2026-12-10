@@ -19,20 +19,30 @@ __pycache__/
 # credentials and settings (env.example lists them)
 .env
 
-# The tasks keep their own files (orgpedia/doc docflow.md §N9, §N15): in git, each task's input/ links, src/, conf/,
-# output/'s links and status records (<name>.status.json), review/, README.md, its responses link; not in git, what can
-# be made again or is kept on the dataset: the free answers (cache/), the reviewer's index and passing files
-# (review/tmp/: Studio's index, the exports made for the reports), the logs, and the working store and JSON export of
-# a repo made before (.storage/, output/<name>.pdf.json)
+# The tasks keep their own files (orgpedia/doc docflow.md §N9, §N15, §N27): in git, each task's input/ links, src/,
+# conf/, output/'s links and status records (<name>.status.json), review/'s files a person keeps (studio.yml,
+# setup/samples.tsv, marks, samples, notes) and a run's small summaries (setup/scorecard.txt/.json/.html, issues.html,
+# issue_counts.html), README.md, its responses link; not in git, what can be made again or is kept on the dataset: the
+# free answers (cache/), the large lists a run makes again in review/ (setup/scorecard/, benchmark/, tables/,
+# glossary/: on the dataset by make push_hf; December 9), the reviewer's index and passing files (review/tmp/:
+# Studio's index, the exports made for the reports; .studio/, where Studio kept them before), the logs, and the
+# working store and JSON export of a repo made before (.storage/, output/<name>.pdf.json)
 flow/*/.storage/
 flow/*/.cache/
 flow/*/cache/
 flow/*/review/tmp/
+flow/*/.studio/
+flow/*/review/setup/scorecard/
+flow/*/review/benchmark/
+flow/*/review/tables/
+flow/*/review/glossary/
 flow/*/logs/
 flow/*/held.txt
 flow/*/failed.txt
 flow/*/failed_before.txt
 flow/*/output/*.pdf.json
+# the IndicOCR batches sent and their page images (docflow run --batches; the ledger batches.json is kept)
+flow/*/batches/
 
 # the repo's edges: import/ (LFS/ made ready: the PDFs, the crawler's records, the sources, what pull_hf fetched last,
 # what was not found or repeated) and export/ (the tasks' GovDoc files and paid answers, packed into LFS/ by
