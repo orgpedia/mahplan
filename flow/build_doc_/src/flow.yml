@@ -33,13 +33,15 @@ flow:
   # Each GR's portal record from the crawler's urlinfos, by its code (the PDF's name), into its GovDoc file's
   # source.record under the keys it had before, with the Marathi title and department name added (orgpedia/doc
   # docflow.md §N34 item 9; mahdept's RECORD_MAP is the same map). A record changed on the portal is put in the file
-  # again; no step runs for it.
+  # again; no step runs for it. A list takes the first field not empty: the crawler's English-only records give a
+  # plain title and department_listed (212 of 194,526, Dec 11).
   - name: import
     task: import_manifest
     config: {paths: ["../input/pdfs/*/*.pdf"], portal: mh_gr, publisher: Government of Maharashtra,
              records: ["../input/infos/urlinfos/*.jsonl", "../input/infos/urlinfos/*/*.jsonl"], url_field: source_url,
-             record_map: {Title: title_en, "Title (Marathi)": title_mr, "G.R. Date": record_date,
-                          Department Name: department_listed_en, "Department Name (Marathi)": department_listed_mr,
+             record_map: {Title: [title_en, title], "Title (Marathi)": title_mr, "G.R. Date": record_date,
+                          Department Name: [department_listed_en, department_listed],
+                          "Department Name (Marathi)": department_listed_mr,
                           Unique Code: record_key},
              max_pages: "${max_pages}"}
 
