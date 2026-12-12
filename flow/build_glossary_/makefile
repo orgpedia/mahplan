@@ -11,7 +11,8 @@
 #                  GovDoc files), the sheets with other departments' translations taken, a person's marks taken in
 #                  (review/glossary/top.tsv), the names to read written again, then the count and cost of what is
 #                  left to translate. Gemini is never called.
-#   make batch     (paid) what is left, by batch (the names' too: make batch_names alone sends only those); then a new
+#   make batch     (paid) what is left, by batch (the names' and the titles' too: make
+#                  batch_names, make batch_titles alone send only those); then a new
 #                  version of the registry and the memory, named by the day.
 #                  The flows read the version depts.yml pins (data:): pin it there on purpose.
 #   make review    Studio, opened at the candidate names (review/glossary/names.html); the marks go in top.tsv;
@@ -32,7 +33,7 @@ export STUDIO_ROOT ?= $(abspath $(CURDIR)/../../..)
 PDFS_DIR ?= ../../import/pdfs
 today := $(shell date +%Y-%m-%d)
 
-.PHONY: all values input flow candidates sheets marks count batch batch_names review check export estimates logs
+.PHONY: all values input flow candidates sheets marks count batch batch_names batch_titles review check export estimates logs
 
 all: input flow marks count
 
@@ -74,9 +75,10 @@ count: values
 	$(run) mahdept glossary english --count
 	$(run) mahdept memory english --count
 	$(run) mahdept names count
+	$(run) mahdept titles count
 	@echo "build_glossary_: make batch sends what is left (paid), then writes the version $(today)"
 
-batch: values batch_names
+batch: values batch_names batch_titles
 	$(run) mahdept glossary english --batch
 	$(run) mahdept glossary compile --version $(today)
 	$(run) mahdept memory english --batch --version $(today)
@@ -87,6 +89,13 @@ batch: values batch_names
 # (free). MAX_DOLLARS=<n>: not sent when the estimate is over it
 batch_names: values
 	$(run) mahdept names batch $(if $(MAX_DOLLARS),--max-dollars $(MAX_DOLLARS))
+	@$(MAKE) --no-print-directory flow
+
+# (paid) an English or Marathi title for the GRs whose portal title is no use and that are not asked yet (mahgrs.md
+# §L16), by one batch (about $0.00021 each; make count says how many), then the flow again, which puts them into
+# output/titles/titles.tsv (free). MAX_DOLLARS=<n>: not sent when the estimate is over it
+batch_titles: values
+	$(run) mahdept titles batch $(if $(MAX_DOLLARS),--max-dollars $(MAX_DOLLARS))
 	@$(MAKE) --no-print-directory flow
 
 # what a person reviews, in the browser: Studio on build_doc_'s GovDoc files (input/govdoc/), opened at the candidate
