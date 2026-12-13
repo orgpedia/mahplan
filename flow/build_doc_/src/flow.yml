@@ -17,7 +17,8 @@
 #   profiles         the document profiles' version pinned below (department.yml data.profiles)
 #   masthead_names   the masthead's department line as a pattern (every name it has had); (?!) for none
 #   masthead_words   each name's first word, joined by |; (?!) for none
-#   max_pages        the import step skips a longer PDF (its status record says why)
+#   max_pages        the import step skips a longer PDF (its status record says why), but one that is plain text
+#                    (../conf/long_text.txt, written by mahdept inputs; orgpedia/doc mahgrs.md §W13 decision 42)
 #   ocr              the pages read whole: indic (IndicOCR, Cloud Vision on a budget) or gcv (Cloud Vision)
 storage: {layout: task}  # GovDoc files in ../output/, moved to the repo's export/build_doc_/ by make export (docflow.md §N9)
 values: ../conf/values.yml
@@ -43,7 +44,7 @@ flow:
                           Department Name: [department_listed_en, department_listed],
                           "Department Name (Marathi)": department_listed_mr,
                           Unique Code: record_key},
-             max_pages: "${max_pages}"}
+             max_pages: "${max_pages}", max_pages_except: [../conf/long_text.txt]}
 
   # The text layer through unipdf: Unicode for Devanagari fonts, styles, what the PDF said as original_text. Text in
   # legacy fonts or invisible (a scanner's OCR layer) read by OCR: the boxes alone by Tesseract, or, on a page that is
