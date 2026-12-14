@@ -60,8 +60,10 @@ flow:
     adopts: {step: text, pages: own}  # pdf_text's runs taken over once (make restamp: docflow adopt)
 
   # Each page's text layer good or bad: bad when it gave no usable words, so the page is read whole.
+  # It reads what text left, so it waits for text: run before it, it tagged nothing and page_ocr never read the page.
   - name: text_kind
     task: text_layer_kind
+    needs: [text]
 
   # The bad pages read whole by IndicOCR (or Cloud Vision, department.yml's ocr), its words on Tesseract's boxes: a
   # candidate for the page's words (GovDoc §8.8), by batch (make flow: docflow run --batches).

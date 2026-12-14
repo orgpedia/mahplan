@@ -152,9 +152,11 @@ check: values expect
 	$(run) mahdept check
 
 # the new GovDoc files moved to ../../export/build_doc_/ and linked; each GR's status record (output/<name>.status.json) and
-# the issues (README.md, review/issue_counts.html) written (orgpedia/doc docflow.md §N12, §N14)
+# the issues (README.md, review/issue_counts.html) written (orgpedia/doc docflow.md §N12, §N14); and the GRs whose PDF
+# is not read, ../../export/skipped.GR.txt, where a person writes the reasons (in git; kept when written again)
 export: values
 	$(docflow) export $(flow)
+	$(run) mahdept skipped
 output: export  # the old name
 
 logs:
