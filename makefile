@@ -45,7 +45,7 @@ tasks := build_doc_ build_glossary_ translate_
 # make review TASK=<task>: which task's review make review opens
 TASK ?= build_doc_
 
-.PHONY: help install upgrade dev size update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio review scorecard export output prune push_hf clean_images clean_pdfs check studio
+.PHONY: help install upgrade dev size update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio thumbnails review scorecard export output prune push_hf clean_images clean_pdfs check studio
 
 help:
 	$(info Please use 'make <target>', where <target> is one of)
@@ -78,6 +78,7 @@ help:
 	$(info   review        open what to review in the browser: build_doc_'s scorecard in Studio; TASK=build_glossary_:)
 	$(info                 the candidate names; TASK=translate_: the pilot's page; runs nothing)
 	$(info   warmup_studio build_doc_'s page images rendered for Studio in advance, the GRs from FROM=2020 on)
+	$(info   thumbnails    page 1 of each GR's PDF as a small picture, docs/thumbnails/; PDFS_FROM=<folder>: the PDFs not here)
 	$(info   scorecard     build_doc_'s scorecard again (make flow makes it): flow/build_doc_/review/setup/scorecard.html)
 	$(info   export        each task's new GovDoc files moved to export/<task>/ and linked; status records and issues)
 	$(info   prune         the GRs taken off the dataset (by its index): what each task made of them, listed; APPLY=1 removes)
@@ -230,6 +231,11 @@ flow/translate_: flow/build_glossary_
 # build_doc_'s page images rendered in advance for Studio, the GRs from FROM on (default 2020): make warmup_studio FROM=2010
 warmup_studio:
 	$(run) make -C flow/build_doc_ warmup_studio $(if $(FROM),FROM=$(FROM))
+
+# page 1 of each GR's PDF as a 200 px picture in docs/thumbnails/, a folder of its own (mahdept thumbnails --how-to-remove:
+# out of the repo and its history); one already made is passed over. PDFS_FROM=<folder>: the PDFs not in the repo, read there
+thumbnails:
+	@$(run) mahdept thumbnails $(if $(PDFS_FROM),--pdfs "$(PDFS_FROM)")
 
 # what a person reviews, in the browser (the task's make review; nothing is run): build_doc_'s scorecard in Studio,
 # or TASK=build_glossary_ (the candidate names), TASK=translate_ (the pilot's page)
