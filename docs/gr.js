@@ -1,5 +1,5 @@
 // Orgpedia's header: the notice; the language list; the facts card's toggle; analytics when their ids are set (one file for every page)
-(()=>{const CF_TOKEN='',CLARITY_ID='',DOC_JS=''; // empty: off. DOC_JS, once it is live: https://mahshodh.orgpedia.in/js/doc.js
+(()=>{const CF_TOKEN='4b28ac948b94411393435f9ff3e233ef',CLARITY_ID='',DOC_JS=''; // empty: off. DOC_JS, once it is live: https://mahshodh.orgpedia.in/js/doc.js
 // visits are counted on the live pages only, and not for a reader whose browser asks not to be tracked (Global Privacy Control)
 const count=location.hostname.endsWith('.orgpedia.in')&&!navigator.globalPrivacyControl;
 const b=document.body,o=document.getElementById('o');
