@@ -30,7 +30,6 @@ run := uv run --no-sync
 HF_DATASET ?= Orgpedia/mahGRs
 # no adverts from hf for its own tools; pull says itself which PDFs were not on the dataset (hf's own line left out)
 hf_get := env HF_HUB_DISABLE_UPDATE_CHECK=1 $(run) hf download $(HF_DATASET) --repo-type dataset --local-dir LFS/mahGRs --quiet
-hf_put := $(run) hf upload $(HF_DATASET) --repo-type dataset
 # the lines of import/pdfs.txt, comments and blank lines left out: <dept>/<YYYY-MM>/<name>
 listed := sed -e 's/\#.*//' -e 's/[[:space:]]//g' -e '/^$$/d' import/pdfs.txt
 # a status line, in a recipe's shell: echo, or nothing with QUIET=1
@@ -78,7 +77,7 @@ help:
 	$(info   review        open what to review in the browser: build_doc_'s scorecard in Studio; TASK=build_glossary_:)
 	$(info                 the candidate names; TASK=translate_: the pilot's page; runs nothing)
 	$(info   warmup_studio build_doc_'s page images rendered for Studio in advance, the GRs from FROM=2020 on)
-	$(info   thumbnails    page 1 of each GR's PDF as a small picture, docs/thumbnails/; PDFS_FROM=<folder>: the PDFs not here)
+	$(info   thumbnails    page 1 of each GR's PDF as a small picture, docs/t/; PDFS_FROM=<folder>: the PDFs not here)
 	$(info   scorecard     build_doc_'s scorecard again (make flow makes it): flow/build_doc_/review/setup/scorecard.html)
 	$(info   export        each task's new GovDoc files moved to export/<task>/ and linked; status records and issues)
 	$(info   prune         the GRs taken off the dataset (by its index): what each task made of them, listed; APPLY=1 removes)
@@ -232,7 +231,7 @@ flow/translate_: flow/build_glossary_
 warmup_studio:
 	$(run) make -C flow/build_doc_ warmup_studio $(if $(FROM),FROM=$(FROM))
 
-# page 1 of each GR's PDF as a 200 px picture in docs/thumbnails/, a folder of its own (mahdept thumbnails --how-to-remove:
+# page 1 of each GR's PDF as a 200 px picture in docs/t/, a folder of its own (mahdept thumbnails --how-to-remove:
 # out of the repo and its history); one already made is passed over. PDFS_FROM=<folder>: the PDFs not in the repo, read there
 thumbnails:
 	@$(run) mahdept thumbnails $(if $(PDFS_FROM),--pdfs "$(PDFS_FROM)")
@@ -252,7 +251,8 @@ output: export  # the old name
 
 # export/ into LFS/ (mahdept push: each task's GovDoc files a zip a month of the GR's date, govdocs/<dept>/<task>/, and
 # its paid answers a zip a month they were paid for, responses/<dept>/<task>/; stored, names sorted, times fixed, so an
-# unchanged month is not uploaded again), then up, with the department's lists. It refuses while a task's output/
+# unchanged month is not uploaded again), then up, with the department's lists, in one commit (mahdept upload: the
+# dataset has the old set or the new one, never a mix). It refuses while a task's output/
 # holds a large file of its own (make export first). It must succeed before git commit (orgpedia/doc docflow.md
 # §N12). Needs HF_TOKEN with write access.
 # The GRs the crawler took off the dataset (an empty or corrupt PDF: no hfinfo success, or to_remove; orgpedia/doc
@@ -269,15 +269,15 @@ prune:
 size:
 	@$(run) mahdept size
 
+# output/collections/ (build_glossary_'s, mahgrs.md §L15.7) stays in git as plain files: both checks pass over it, as
+# push_hf_all.py does (PENDING C6)
 push_hf: size
 	@test "$(kind)" != trial || { echo "push_hf: a trial never pushes"; exit 1; }
 	@test -n "$(HF_TOKEN)" || { echo "push_hf: HF_TOKEN is not set (.env)"; exit 1; }
-	@test -z "$$(find flow/*/output -type f ! -name '*.status.json' ! -name set_aside.txt 2>/dev/null | head -1)" || \
+	@test -z "$$(find flow/*/output -path 'flow/*/output/collections' -prune -o -type f ! -name '*.status.json' ! -name set_aside.txt ! -name .DS_Store -print 2>/dev/null | head -1)" || \
 	  { echo "push_hf: a task's output/ still holds files of its own (GovDoc files, lists): make export first"; exit 1; }
 	$(run) mahdept push
-	test ! -d LFS/mahGRs/govdocs/$(dept) || $(hf_put) LFS/mahGRs/govdocs/$(dept) govdocs/$(dept) --commit-message "$(dept): GovDoc files"
-	test ! -d LFS/mahGRs/responses/$(dept) || $(hf_put) LFS/mahGRs/responses/$(dept) responses/$(dept) --commit-message "$(dept): paid responses"
-	test ! -d LFS/mahGRs/flow/$(dept)/common || $(hf_put) LFS/mahGRs/flow/$(dept)/common flow/$(dept)/common --commit-message "$(dept): its lists"
+	$(run) mahdept upload $(HF_DATASET)
 
 # Space, for running the departments one after another (after push_hf and git commit). clean_images: the page images
 # sent to IndicOCR (flow/build_doc_/logs/deferred.jsonl.files/, about 0.6 MB a page) and build_doc_'s workspace on the
@@ -304,7 +304,7 @@ clean_pdfs:
 
 check:
 	$(foreach t,$(tasks),$(run) make -C flow/$t check;)
-	@test -z "$$(find flow/*/output -type f ! -name '*.status.json' ! -name set_aside.txt 2>/dev/null | head -1)" || \
+	@test -z "$$(find flow/*/output -path 'flow/*/output/collections' -prune -o -type f ! -name '*.status.json' ! -name set_aside.txt ! -name .DS_Store -print 2>/dev/null | head -1)" || \
 	  { echo "check: a task's output/ holds files of its own, not to be committed: make export, then push_hf"; exit 1; }
 
 studio:

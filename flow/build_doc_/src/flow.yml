@@ -70,7 +70,9 @@ flow:
   - name: page_ocr
     task: page_ocr
     applies_to: {tag: {text_layer: bad}}
-    config: {engine: "${ocr}", languages: [mar, eng]}
+    # overlaps: IndicOCR's blocks over one area settled before its words are placed, so none is shown twice (B8;
+    # orgpedia/doc mahgrs.md §W22.1): the pages are read again from the kept answers, at no cost
+    config: {engine: "${ocr}", languages: [mar, eng], overlaps: settle}
     context: {retries: 3, pay: [indic]}
     adopts: {step: text, pages: whole, where: {engine: "${ocr}"}}
 
@@ -103,17 +105,37 @@ flow:
   - name: text_check
     task: deva_check
 
+  # Each page's quarter turn and tilt, recorded and nothing read again (orgpedia/doc docflow.md §C2): a page read by
+  # OCR that is turned is listed (core:page_turned), with its angle, so the count is known before anyone pays (turned,
+  # below). The list finder reads the angles; nothing else does yet. Before the shapes step: GovDoc's order of tools.
+  - name: orient
+    task: page_orienter
+  - name: deskew
+    task: page_deskewer
+
   # Each page's drawn lines and boxes (and, on a page read by OCR, the rules seen in its image and its tilt), read once
   # into the GovDoc file: the table steps below read them there, so a layout fix runs without the PDFs
   # (orgpedia/doc docflow.md §D4f, mahgrs.md §W18; the template's decision 50).
   - name: shapes
     task: pdf_shapes
+    needs: [words]  # not the angles' steps: its stamp as before, so no PDF is opened again for it
+
+  # A page read by OCR that is turned (core:page_turned), from the angles above.
+  - name: turned
+    task: turned_check
+    config: {min_confidence: 0.5}  # a page's boxes alone say turned at 0.5 (IndicOCR's pages)
+
+  # The pages with (almost) no words: blank, marks or printed, from the ink on the page's image (docflow.md §C1). A
+  # printed page with no words is a page to read again (core:page_unread). Only GRs with such a page open their PDF.
+  - name: ink
+    task: ink_classifier
 
   # Lines that stop at a table's rules, then the tables (pdfplumber's finder, ported: ruling.py)
   # with paragraphs, headings and the pages' furniture around them, then each table's cells.
   # The three steps find the same tables: they share the table settings (a YAML anchor).
   - name: lines
     task: ruled_lines
+    needs: [shapes]  # not the page tags above: its stamp as before
     # white_fills: a shape drawn only in white or transparent (Word's white paragraph shading behind each line) is not
     # a rule: references, a preamble and a copy list were read as tables (mahagri fixes 12-14; docflow.md §D4b)
     # short_parts: lines stop at the rules of a table's one row at a page's foot too, which the layout joins to the next
@@ -190,6 +212,11 @@ flow:
         code: {pattern: '(?:सांकेत|संकेत)ा?ं?क\s*(?:क्रमांक)?\s*[:ः]?\s*(?P<value>[\d०-९]{14,20})'}
         url_code: {pattern: '(\d{14,20})', source: url}
 
+  # Each block's script (und-Deva, und-Latn, mul, und) and each GR's languages (docflow.md §C3): which blocks are
+  # already English, which titles are in the wrong language's box. Never Marathi or Hindi: a later step's.
+  - name: script
+    task: script_identifier
+
   # The GR's parts. Every block is in exactly one section, in the order a GR prints them: the
   # subject, the masthead, the references, the preamble, the decision, the signature, the copy
   # list, the annexures. A section starts at its heading and ends where a later one starts; the walk
@@ -200,6 +227,7 @@ flow:
   # are accepted until unipdf reads them right.
   - name: roles
     task: pattern_tagger
+    needs: [split]  # not the scripts: its stamp as before
     config:
       rules:
         - kind: sections
@@ -352,6 +380,7 @@ flow:
   # sections were not found, its "क) … ख)" a list all the same)
   - name: lists
     task: list_finder
+    needs: [roles, deskew]  # the pages' angles: a list on a turned page (docflow.md §C2)
     config:
       sections: ["gr:references", "gr:preamble", "gr:decision", "core:cc_list", "core:annexure", null]
       by_line: ["core:cc_list"]
@@ -390,6 +419,64 @@ flow:
   - name: values
     task: value_tagger
     needs: [split]
+
+  # The main text, the signature, the copy list and the annexure (docflow.md §C4; mahSearch's split, moved): its
+  # labels are what search, the web pages and the personal details read; the role tagger's stay for translation. Its
+  # run says how the signature was found (found: signature, copy_list, name, none, person). A person's last page of
+  # the order goes in ../conf/overrides/main_text/<GR>.pdf.yml (last_page: 3).
+  - name: main_text
+    task: main_text
+
+  # Personal details (docflow.md §C5; mahgrs.md §W22): Level 1 (Aadhaar, PAN, a person's bank account) masked in the
+  # file; Level 2 (caste category, date of birth, religion, disability, illness, a person's own mobile or email, a
+  # home address) labelled, kept as printed, never shown as text on the web pages nor searchable; a GR with words that
+  # may mark a person who must not be named, an issue for a person (core:personal_review; their choice in
+  # ../conf/withheld.tsv). The two steps share the kinds masked (a YAML anchor).
+  - name: personal
+    task: personal_tagger
+    needs: [main_text, values]
+    config:
+      ids:
+        id_number: [आधार, आधार क्रमांक, आधार कार्ड, Aadhaar, Aadhar, UID]
+        tax_id: [पॅन, पॅन क्रमांक, पॅन कार्ड, PAN]
+        bank_account: [खाते क्रमांक, खाते क्र, बँक खाते, बचत खाते, Account No, A/c, Account Number]
+      headings:
+        caste_category: [जात, प्रवर्ग, जातीचा प्रवर्ग, सामाजिक प्रवर्ग, Category, Caste]  # आरक्षण: a column of quotas
+        birth_date: [जन्म दिनांक, जन्मदिनांक, जन्मतारीख, जन्म तारीख, Date of Birth, DOB]
+        religion: [धर्म, Religion]
+        disability: [दिव्यांग, अपंग, अपंगत्व, Disability]
+        illness: [आजार, आजाराचे नाव, रोग, Disease, Illness]
+        address: [निवासी पत्ता, राहण्याचा पत्ता, घरचा पत्ता, कायमचा पत्ता, Residential Address, Home Address]  # not an office's
+        phone: [मोबाईल, मोबाइल, भ्रमणध्वनी, Mobile]
+        email: [ई-मेल, ईमेल, Email, E-mail]
+      forms:
+        caste_category: [इमाव, इ.मा.व, इ.मा.व., अ.जा, अ.जा., अ.ज, अ.ज., भ.ज, भ.ज., भज-ब, भज-क, भज-ड, वि.जा, वि.जा.,
+                         वि.मा.प्र, वि.मा.प्र., खुला, SC, ST, OBC, NT, VJ, SBC, Open]
+      name_headings: [नाव, नांव, अधिकाऱ्याचे नाव, कर्मचाऱ्याचे नाव, उमेदवाराचे नाव, लाभार्थ्याचे नाव, Name]
+      # a thing's name, not a person's: taken out of a column's heading before a name heading is looked for
+      other_names: [प्रकल्पाचे नाव, प्रकल्पाचे नांव, योजनेचे नाव, योजनेचे नांव, कार्यालयाचे नाव, कार्यालयाचे नांव,
+                    संस्थेचे नाव, संस्थेचे नांव, कंपनीचे नाव, कंपनीचे नांव, शाळेचे नाव, शाळेचे नांव, गावाचे नाव, गावाचे
+                    नांव, जिल्ह्याचे नाव, जिल्ह्याचे नांव, तालुक्याचे नाव, तालुक्याचे नांव, विभागाचे नाव, विभागाचे नांव,
+                    पदाचे नाव, पदाचे नांव, बँकेचे नाव, बँकेचे नांव, महाविद्यालयाचे नाव, महाविद्यालयाचे नांव, रुग्णालयाचे
+                    नाव, रुग्णालयाचे नांव, कामाचे नाव, कामाचे नांव, धरणाचे नाव, धरणाचे नांव, कारखान्याचे नाव,
+                    कारखान्याचे नांव, केंद्राचे नाव, केंद्राचे नांव, Project Name, Name of Project, Scheme Name, Name of
+                    Scheme, Office Name, Name of Office, Bank Name, Name of Bank, School Name, Name of School,
+                    Institution Name, Name of Institution, Company Name, Name of Company, Work Name, Name of Work]
+      persons: [श्री., श्रीमती, कु., डॉ., Shri, Smt., Ms., Mr., Dr.]  # before a name; a bare श्री is in place names
+      not_holder: [कार्यालय, बँक, संस्था, मंडळ, समिती, महामंडळ, कोषागार, Office, Bank, Society, Board, Treasury]
+      to_review: [पीडित, पिडीत, अत्याचार, बलात्कार, पोक्सो, POCSO, बालगृह, अनाथ, बालकल्याण, विधिसंघर्षग्रस्त]
+      mask: &mask [id_number, tax_id, bank_account]
+      hide: [caste_category, birth_date, religion, disability, illness, address, phone, email]
+  - name: mask
+    task: masker
+    config: {mask: *mask}
+
+  # The text's grade, green, amber or red by whether its words are real (docflow.md §C6; mahSearch's quality test,
+  # moved): search shows it, a red page is an issue for the review queue (core:text_garbled). The word list is
+  # mahSearch's of December 18; a new list is a new file name.
+  - name: text_grade
+    task: text_grader
+    config: {words: known_words_2026-12-18.txt.gz}
 
   # No export step (November 19, orgpedia/doc docflow.md §N16 item 7): each GR's export (its fields, parts, text and
   # tables, every value pointing at its words) is made from its GovDoc file when a report asks (mahdept.exports, with
