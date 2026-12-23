@@ -81,8 +81,10 @@ import_listed: listed values input logs
 BATCH_WAIT ?= 2h
 # before a run estimated longer than this, docflow run asks at a terminal (decision 52; unattended, it only logs it)
 ASK_OVER ?= 30m
+# MAX_COST=<dollars>: no batch sent that would cost more (its GRs wait); make daily sets it
+MAX_COST ?=
 flow: sources values logs
-	$(docflow) run $(flow) --batches --batch-wait $(BATCH_WAIT) --ask-over $(ASK_OVER) $(if $(QUIET),--progress off) > logs/info.log; \
+	$(docflow) run $(flow) --batches --batch-wait $(BATCH_WAIT) --ask-over $(ASK_OVER) $(if $(MAX_COST),--max-cost $(MAX_COST)) $(if $(QUIET),--progress off) > logs/info.log; \
 	rc=$$?; test $$rc -ne 4 || { echo "flow: not started (estimated over ASK_OVER=$(ASK_OVER); the estimate: logs/info.log)"; exit 4; }; \
 	test $$rc -le 1 || exit $$rc; \
 	test $$rc -eq 0 || echo "flow: $$(wc -l < failed.txt | tr -d ' ') files failed (failed.txt; why: grep ERROR logs/info.log); make flow again runs only them"; \

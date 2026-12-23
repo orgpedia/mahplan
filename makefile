@@ -2,7 +2,7 @@
 
 # Planning Department (mahplan), a department made from orgpedia/template.mahdept (its spec.md §G4).
 # Everything works from import/pdfs.txt: the list targets write it (or a person does, in a trial), the rest read it.
-#   daily:  make QUIET=1 list_recent pull_hf import flow export push_hf     (the scheduled job: errors only)
+#   daily:  make daily        (the night's run: the GRs not done yet; run_daily.sh in the template's repo runs it for all)
 #   full:   make list_all pull_hf import flow export push_hf, then git add, git commit
 #   trial:  make pull_hf import flow export              (import/pdfs.txt written by hand)
 # The targets say briefly what they did (make flow: how far it is and about how long is left, when run in a terminal);
@@ -44,7 +44,7 @@ tasks := build_doc_ build_glossary_ translate_
 # make review TASK=<task>: which task's review make review opens
 TASK ?= build_doc_
 
-.PHONY: help install upgrade dev size update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio thumbnails review scorecard export output prune push_hf clean_images clean_pdfs check studio
+.PHONY: help daily install upgrade dev size update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio thumbnails review scorecard export output prune push_hf clean_images clean_pdfs check studio
 
 help:
 	$(info Please use 'make <target>', where <target> is one of)
@@ -54,6 +54,9 @@ help:
 	$(info   dev           the local checkouts of the code over the pinned one, for building it (make install undoes it))
 	$(info   update_from_copier  the template's files, depts.yml's settings, the code's release (copier update), then the values)
 	$(info                 (commit first: copier needs a clean repo; one target with upgrade once both settle))
+	$(info   daily         the night's run (orgpedia/doc mahgrs.md §W23.2): the GRs not done yet, newest first, at most)
+	$(info                 DAILY_OCR_PAGES=500 pages by OCR; their PDFs alone fetched; build_doc_, build_glossary_ with the)
+	$(info                 new GRs' titles asked (paid, a fraction of a cent); git commit. Nothing when nothing is left)
 	$(info   list_recent   import/pdfs.txt: the department's GRs on HF of the current and the last month (its index))
 	$(info   list_all      import/pdfs.txt: every GR of the department on HF (its index, pdfs/$(dept)/$(dept)_index.tsv))
 	$(info   list_text_all import/pdfs.txt: only the GRs whose PDF is all text, by the crawler's pdfinfo: no scans, no image)
@@ -226,6 +229,43 @@ estimates:
 	$(run) make -C flow/translate_ estimates
 flow/build_glossary_: flow/build_doc_
 flow/translate_: flow/build_glossary_
+
+# The night's run (orgpedia/doc mahgrs.md §W23.2). From HuggingFace, the department's index and the crawler's records
+# (urlinfos, pdfinfos: what is new, and how many pages it has to read) and nothing else: its GovDoc files and paid
+# answers are this repo's own until the dataset is pushed nightly (§W23.8; then make pull_hf here instead). The GRs not
+# done yet (no status record, or not done or skipped), newest first, whole GRs while the new ones' pages by OCR (the
+# pdfinfo's estimate) fit in DAILY_OCR_PAGES; only their PDFs fetched (range requests) and imported, the full list put back.
+# build_doc_ sends no OCR batch costing more than DAILY_OCR_PAGES pages would (a guard against a mistake) and waits
+# DAILY_WAIT for its batches (a GR still waiting is taken up the next night); then its export, build_glossary_, the
+# titles its new GRs need asked (paid, by batch: about $$0.0002 a GR, refused over DAILY_TITLES_DOLLARS) and put in,
+# the export, and one commit, "daily <date>". Never an update from copier, never a push (the pages and the push:
+# scripts/run_daily.sh in the template's repo, for now). Its last line says what it did.
+DAILY_OCR_PAGES ?= 500
+DAILY_WAIT ?= 30m
+DAILY_TITLES_DOLLARS ?= 0.25
+daily:
+	@test "$(kind)" != trial || { echo "daily: a trial is run by hand"; exit 1; }
+	@test ! -f import/src/pdfs.all.txt || mv import/src/pdfs.all.txt import/pdfs.txt  # a night stopped half way
+	@mkdir -p import/src
+	@$(run) mahdept pull --index-only > /dev/null
+	@$(hf_get) --include "infos/$(dept)/urlinfos/*.jsonl" --include "infos/$(dept)/pdfinfos/*.jsonl" > /dev/null
+	@env -u DATASET_FROM $(run) mahdept list --todo --max-ocr-pages $(DAILY_OCR_PAGES) | tee import/src/daily.list.txt
+	@if test -s import/pdfs.txt; then \
+	  trap 'mv import/src/pdfs.all.txt import/pdfs.txt' EXIT; \
+	  $(run) mahdept pull > import/src/daily.pull.log && \
+	  $(MAKE) --no-print-directory import > import/src/daily.import.log; \
+	else mv import/src/pdfs.all.txt import/pdfs.txt; fi
+	@if grep -q '^0 of ' import/src/daily.list.txt; then echo "daily: nothing to read"; exit 0; fi; \
+	cost=$$(awk 'BEGIN {printf "%.2f", $(DAILY_OCR_PAGES) * 0.0004 + 0.05}'); \
+	$(run) make -C flow/build_doc_ BATCH_WAIT=$(DAILY_WAIT) MAX_COST=$$cost QUIET=1 && \
+	$(run) make -C flow/build_doc_ export QUIET=1 > /dev/null && \
+	$(run) make -C flow/build_glossary_ flow QUIET=1 && \
+	{ $(run) make -C flow/build_glossary_ batch_titles MAX_DOLLARS=$(DAILY_TITLES_DOLLARS) || echo "daily: the titles not asked (above)"; } && \
+	$(run) make -C flow/build_glossary_ flow QUIET=1 && \
+	$(run) make -C flow/build_glossary_ export QUIET=1 > /dev/null && \
+	git add -A && $(run) mahdept size && \
+	{ git diff --cached --quiet || git commit -q -m "daily $$(date +%Y-%m-%d): build_doc_ and build_glossary_"; } && \
+	echo "daily: $$(head -1 import/src/daily.list.txt); failed $$(cat flow/build_doc_/failed.txt 2>/dev/null | grep -c . || true), waiting for OCR $$(cat flow/build_doc_/waiting.txt 2>/dev/null | grep -c . || true)"
 
 # build_doc_'s page images rendered in advance for Studio, the GRs from FROM on (default 2020): make warmup_studio FROM=2010
 warmup_studio:
