@@ -44,7 +44,7 @@ tasks := build_doc_ build_glossary_ translate_
 # make review TASK=<task>: which task's review make review opens
 TASK ?= build_doc_
 
-.PHONY: help daily install upgrade dev size update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio thumbnails review scorecard export output prune push_hf clean_images clean_pdfs check studio
+.PHONY: help daily install upgrade dev size update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio thumbnails pages review scorecard export output prune push_hf clean_images clean_pdfs check studio
 
 help:
 	$(info Please use 'make <target>', where <target> is one of)
@@ -56,7 +56,8 @@ help:
 	$(info                 (commit first: copier needs a clean repo; one target with upgrade once both settle))
 	$(info   daily         the night's run (orgpedia/doc mahgrs.md §W23.2): the GRs not done yet, newest first, at most)
 	$(info                 DAILY_OCR_PAGES=500 pages by OCR; their PDFs alone fetched; build_doc_, build_glossary_ with the)
-	$(info                 new GRs' titles asked (paid, a fraction of a cent); git commit. Nothing when nothing is left)
+	$(info                 new GRs' titles asked (paid, a fraction of a cent); their pictures and the pages; nothing)
+	$(info                 committed. Nothing when nothing is left)
 	$(info   list_recent   import/pdfs.txt: the department's GRs on HF of the current and the last month (its index))
 	$(info   list_all      import/pdfs.txt: every GR of the department on HF (its index, pdfs/$(dept)/$(dept)_index.tsv))
 	$(info   list_text_all import/pdfs.txt: only the GRs whose PDF is all text, by the crawler's pdfinfo: no scans, no image)
@@ -81,6 +82,7 @@ help:
 	$(info                 the candidate names; TASK=translate_: the pilot's page; runs nothing)
 	$(info   warmup_studio build_doc_'s page images rendered for Studio in advance, the GRs from FROM=2020 on)
 	$(info   thumbnails    page 1 of each GR's PDF as a small picture, docs/t/; PDFS_FROM=<folder>: the PDFs not here)
+	$(info   pages         the GRs' web pages in docs/, linked to the other departments' GRs by their published facts)
 	$(info   scorecard     build_doc_'s scorecard again (make flow makes it): flow/build_doc_/review/setup/scorecard.html)
 	$(info   export        each task's new GovDoc files moved to export/<task>/ and linked; status records and issues)
 	$(info   prune         the GRs taken off the dataset (by its index): what each task made of them, listed; APPLY=1 removes)
@@ -123,10 +125,6 @@ update_from_copier:
 	copier update --trust --defaults
 	uv sync
 	$(run) mahdept values
-	@# the large lists a run makes again in review/ and Studio's old cache leave git (on disk, and on the dataset by
-	@# push_hf; orgpedia/doc docflow.md §N27, Dec 9); the history is left as it is
-	@git rm -r -q --cached --ignore-unmatch -- 'flow/*/.studio/*' 'flow/*/review/setup/scorecard/*' \
-	  'flow/*/review/benchmark/*' 'flow/*/review/tables/*' 'flow/*/review/glossary/*'
 
 # The records and the PDFs always come from the dataset, into LFS/mahGRs/ at its own paths (the template's decision
 # 55, orgpedia/doc import.md 1.1): infos/<dept>/<kind>/<YYYY>.jsonl, six kinds; the PDFs packed a month to a zip,
@@ -184,6 +182,8 @@ else
 	test $$k -eq 0 || xargs -n 200 $(hf_get) < import/src/fetch_govdocs.txt > /dev/null
 	@$(hf_get) --include "responses/$(dept)/*" $(if $(parent),--include "responses/$(parent)/*") > /dev/null 2>&1 || true
 	@$(say) "pull_hf: the department's paid answers (responses/$(dept)/$(if $(parent),$(parent_answers)))"
+	@$(hf_get) --include "rows/$(dept)/*" > /dev/null 2>&1 || true
+	@$(say) "pull_hf: the reports' rows (rows/$(dept)/: make import puts them in the tasks' cache/ when it has none)"
 endif
 
 # The department's own lists (flow/<dept>/common/), and every other department's sheets (with their corrections) and
@@ -238,8 +238,12 @@ flow/translate_: flow/build_glossary_
 # build_doc_ sends no OCR batch costing more than DAILY_OCR_PAGES pages would (a guard against a mistake) and waits
 # DAILY_WAIT for its batches (a GR still waiting is taken up the next night); then its export, build_glossary_, the
 # titles its new GRs need asked (paid, by batch: about $$0.0002 a GR, refused over DAILY_TITLES_DOLLARS) and put in,
-# the export, and one commit, "daily <date>". Never an update from copier, never a push (the pages and the push:
-# scripts/run_daily.sh in the template's repo, for now). Its last line says what it did.
+# the export, and the night's GRs' text grades (mahdept grades: import/src/daily.grades.tsv, the amber and red ones,
+# for review: Cloud Vision reads no new page since December 23); then the new GRs' pictures and the department's pages
+# (make pages: from the dataset the crawler's archive.org records and the other departments' GRs' facts, for the links;
+# the department's own facts written for them and the dataset). No git in make (the person's rule, December 23):
+# scripts/run_daily.sh in the template's repo commits ("daily <date>") and pushes the pages.
+# Never an update from copier. Its last line says what it did.
 DAILY_OCR_PAGES ?= 500
 DAILY_WAIT ?= 30m
 DAILY_TITLES_DOLLARS ?= 0.25
@@ -252,9 +256,10 @@ daily:
 	@env -u DATASET_FROM $(run) mahdept list --todo --max-ocr-pages $(DAILY_OCR_PAGES) | tee import/src/daily.list.txt
 	@if test -s import/pdfs.txt; then \
 	  trap 'mv import/src/pdfs.all.txt import/pdfs.txt' EXIT; \
+	  cp import/pdfs.txt import/src/daily.pdfs.txt; \
 	  $(run) mahdept pull > import/src/daily.pull.log && \
 	  $(MAKE) --no-print-directory import > import/src/daily.import.log; \
-	else mv import/src/pdfs.all.txt import/pdfs.txt; fi
+	else mv import/src/pdfs.all.txt import/pdfs.txt; : > import/src/daily.pdfs.txt; fi
 	@if grep -q '^0 of ' import/src/daily.list.txt; then echo "daily: nothing to read"; exit 0; fi; \
 	cost=$$(awk 'BEGIN {printf "%.2f", $(DAILY_OCR_PAGES) * 0.0004 + 0.05}'); \
 	$(run) make -C flow/build_doc_ BATCH_WAIT=$(DAILY_WAIT) MAX_COST=$$cost QUIET=1 && \
@@ -263,9 +268,10 @@ daily:
 	{ $(run) make -C flow/build_glossary_ batch_titles MAX_DOLLARS=$(DAILY_TITLES_DOLLARS) || echo "daily: the titles not asked (above)"; } && \
 	$(run) make -C flow/build_glossary_ flow QUIET=1 && \
 	$(run) make -C flow/build_glossary_ export QUIET=1 > /dev/null && \
-	git add -A && $(run) mahdept size && \
-	{ git diff --cached --quiet || git commit -q -m "daily $$(date +%Y-%m-%d): build_doc_ and build_glossary_"; } && \
-	echo "daily: $$(head -1 import/src/daily.list.txt); failed $$(cat flow/build_doc_/failed.txt 2>/dev/null | grep -c . || true), waiting for OCR $$(cat flow/build_doc_/waiting.txt 2>/dev/null | grep -c . || true)"
+	$(run) mahdept grades > import/src/daily.grades.txt && \
+	{ $(run) mahdept thumbnails > import/src/daily.pages.log 2>&1 || echo "pictures: not all drawn" >> import/src/daily.pages.log; } && \
+	{ $(MAKE) --no-print-directory pages >> import/src/daily.pages.log 2>&1 || echo "pages: not all made (import/src/daily.pages.log)" >> import/src/daily.pages.log; } && \
+	echo "daily: $$(head -1 import/src/daily.list.txt); $$(cat import/src/daily.grades.txt); $$(tail -1 import/src/daily.pages.log); failed $$(cat flow/build_doc_/failed.txt 2>/dev/null | grep -c . || true), waiting for OCR $$(cat flow/build_doc_/waiting.txt 2>/dev/null | grep -c . || true)"
 
 # build_doc_'s page images rendered in advance for Studio, the GRs from FROM on (default 2020): make warmup_studio FROM=2010
 warmup_studio:
@@ -275,6 +281,15 @@ warmup_studio:
 # out of the repo and its history); one already made is passed over. PDFS_FROM=<folder>: the PDFs not in the repo, read there
 thumbnails:
 	@$(run) mahdept thumbnails $(if $(PDFS_FROM),--pdfs "$(PDFS_FROM)")
+
+# the GRs' web pages in docs/ (orgpedia/doc mahgrs.md §W20; mahdept.pages). From HuggingFace first: the crawler's
+# archive.org records (a GR's copy there) and what the other departments published of their GRs (rows/*/pages/, for the
+# links between departments; a department's own folder beside this one is read first when it is there). Its own GRs'
+# facts written to LFS/mahGRs/rows/$(dept)/pages/, for them and the dataset (make push_hf). Nothing paid, committed or pushed
+pages:
+	@test -n "$(DATASET_FROM)" || $(hf_get) --include "infos/$(dept)/archiveinfos/*.jsonl" \
+	  --include "rows/*/pages/*" --exclude "rows/$(dept)/*" > /dev/null 2>&1 || true
+	@$(run) mahdept pages
 
 # what a person reviews, in the browser (the task's make review; nothing is run): build_doc_'s scorecard in Studio,
 # or TASK=build_glossary_ (the candidate names), TASK=translate_ (the pilot's page)

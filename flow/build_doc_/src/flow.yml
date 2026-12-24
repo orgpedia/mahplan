@@ -76,15 +76,17 @@ flow:
     context: {retries: 3, pay: [indic]}
     adopts: {step: text, pages: whole, where: {engine: "${ocr}"}}
 
-  # The pages IndicOCR is doubtful on (it and Tesseract agree on under 0.6 of the words, or a block was cut off),
-  # then, over every GR of the department, as many as cloud_vision_budget holds, the newest GRs first, the cut-off
-  # pages first, then the lowest agreement; the pages Cloud Vision read before kept first (was mahdept ocr pick).
+  # The pages IndicOCR is doubtful on (it and Tesseract agree on under 0.6 of the words, or a block was cut off).
+  # December 23 (the person): Cloud Vision reads no new page. The budget 0 keeps only the pages it read before (paid,
+  # never taken back, keep_engine); a page IndicOCR fails on shows in the text grade (amber, red) for review instead.
+  # The two steps leave the flow in the next full run. Before: over every GR of the department, as many as
+  # cloud_vision_budget held, the newest GRs first, the cut-off pages first, then the lowest agreement.
   - name: ocr_doubt
     task: ocr_agreement
     needs: [page_ocr]
   - name: budget_ocr
     task: budget_tagger
-    config: {tag: ocr_doubt, writes: ocr_budget, budget: "${cloud_vision_budget}", price: 0.0015, first: cut_off,
+    config: {tag: ocr_doubt, writes: ocr_budget, budget: 0, price: 0.0015, first: cut_off,
              detail: agreement, keep_engine: gcv}
 
   # Cloud Vision on the pages the budget chose: a candidate too.
