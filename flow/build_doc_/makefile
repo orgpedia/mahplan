@@ -38,28 +38,28 @@ all: import flow scorecard
 values:
 	@$(run) mahdept values
 
-# the task's input/, linked from the repo's import/ (make import fills it): every listed PDF, a link each, never removed
+# the task's input/, linked from the repo's import/ (make arrange, a step of make import, fills it): every listed PDF, a link each, never removed
 input: listed
 	@$(run) mahdept inputs --task build_doc_
 
 # the repo's list of GRs, import/pdfs.txt: gone after make clean_pdfs (the repo's), and then import, which reads the
-# PDFs (its input/pdfs/ links lead nowhere), waits for make list_all pull_hf import, in the repo's folder; make flow
+# PDFs (its input/pdfs/ links lead nowhere), waits for make import ALL=1, in the repo's folder; make flow
 # runs without them when no step that will run needs one (sources, below)
 listed:
 	@test -s ../../import/pdfs.txt || { echo "build_doc_: no import/pdfs.txt (make clean_pdfs took the PDFs away):" \
-	  "make list_all pull_hf import first, in the repo's folder; translate_ runs without them (make -C flow/translate_)"; exit 1; }
+	  "make import ALL=1 first, in the repo's folder; translate_ runs without them (make -C flow/translate_)"; exit 1; }
 
 # make flow without import/pdfs.txt (make clean_pdfs took the PDFs away): it runs when no step that will run opens a
 # PDF (docflow explain --needs-source: every page's shapes are in the GovDoc files, docflow.md §D4f), and otherwise
 # stops naming the GRs whose PDF it needs (a new GR, a text step that runs again, a word fixed on a scanned page, a GR
-# read before the shapes step): make list_all pull_hf import first (mahgrs.md §W18; the template's decision 50)
+# read before the shapes step): make import ALL=1 first (mahgrs.md §W18; the template's decision 50)
 sources: values logs
 	@test -s ../../import/pdfs.txt && exit 0; \
 	need=$$($(docflow) explain $(flow) --needs-source 2>/dev/null) || exit $$?; \
 	test -z "$$need" && { echo "build_doc_: no PDFs here, and none needed: the steps that will run read the GovDoc files"; exit 0; }; \
 	echo "build_doc_: $$(echo "$$need" | wc -l | tr -d ' ') GRs need their PDF for this run (make clean_pdfs took the PDFs away):"; \
 	echo "$$need" | head -20 | sed 's/^/  /'; \
-	echo "  make list_all pull_hf import first, in the repo's folder; translate_ runs without them (make -C flow/translate_)"; exit 1
+	echo "  make import ALL=1 first, in the repo's folder; translate_ runs without them (make -C flow/translate_)"; exit 1
 
 # without import/pdfs.txt there is nothing new to import (make, and so make flow at the repo's level, go on to the flow)
 import: values logs

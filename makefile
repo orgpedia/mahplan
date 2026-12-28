@@ -2,19 +2,17 @@
 
 # Planning Department (mahplan), a department made from orgpedia/template.mahdept (its spec.md §G4).
 # Everything works from import/pdfs.txt: the list targets write it (or a person does, in a trial), the rest read it.
-#   daily:  make daily        (the night's run: the GRs not done yet; run_daily.sh in the template's repo runs it for all)
-#   full:   make list_all pull_hf import flow export push_hf, then git add, git commit
-#   trial:  make pull_hf import flow export              (import/pdfs.txt written by hand)
+#   nightly:  make install, make import, make daily (or make weekly), make push_hf; git is the workflow's or a person's
+#   full:     make import ALL=1, make flow export push_hf, then git add, git commit
+#   trial:    make import flow export                    (import/pdfs.txt written by hand)
 # The targets say briefly what they did (make flow: how far it is and about how long is left, when run in a terminal);
 # QUIET=1 silences that, leaving the errors.
 
 dept := mahplan
 kind := department
 # a department of June 24, 2026: the code it was made out of (department.yml's parent; orgpedia/doc mahgrs.md §W19):
-# pull_common takes its lists, pull_hf its paid answers (read only)
+# make import ALL=1 takes its lists and its paid answers (read only)
 parent := $(shell sed -n 's/^parent: *//p' department.yml)
-comma := ,
-parent_answers := ; its parent's$(comma) read only: responses/$(parent)/
 
 # credentials and settings (GOOGLE_CLOUD_PROJECT, DOCFLOW_BATCH_BUCKET, HF_TOKEN…), never committed; see env.example
 ifneq (,$(wildcard .env))
@@ -28,10 +26,11 @@ run := uv run --no-sync
 # The HuggingFace dataset the records and the PDFs come from, and the results go to, at the same paths as LFS/mahGRs/
 # (orgpedia/doc specs/mahgrs.md §W6). hf is huggingface_hub's command; HF_TOKEN (.env) is read by it.
 HF_DATASET ?= Orgpedia/mahGRs
-# no adverts from hf for its own tools; pull says itself which PDFs were not on the dataset (hf's own line left out)
-hf_get := env HF_HUB_DISABLE_UPDATE_CHECK=1 $(run) hf download $(HF_DATASET) --repo-type dataset --local-dir LFS/mahGRs --quiet
-# the lines of import/pdfs.txt, comments and blank lines left out: <dept>/<YYYY-MM>/<name>
-listed := sed -e 's/\#.*//' -e 's/[[:space:]]//g' -e '/^$$/d' import/pdfs.txt
+# hf's own adverts for its tools, and its line a file: left out
+export HF_HUB_DISABLE_UPDATE_CHECK := 1
+export HF_HUB_DISABLE_PROGRESS_BARS := 1
+# DATASET_FROM=<folder>: a copy of the dataset on this disk, read in place of HuggingFace's (the PDFs it lacks are fetched)
+from := $(if $(DATASET_FROM),--dataset "$(DATASET_FROM)")
 # a status line, in a recipe's shell: echo, or nothing with QUIET=1
 QUIET ?=
 export QUIET
@@ -44,32 +43,40 @@ tasks := build_doc_ build_glossary_ translate_
 # make review TASK=<task>: which task's review make review opens
 TASK ?= build_doc_
 
-.PHONY: help daily install upgrade dev size update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio thumbnails pages review scorecard export output prune push_hf clean_images clean_pdfs check studio
+.PHONY: help import_new import_all arrange daily weekly read titles report install upgrade dev size update_from_copier restamp list_recent list_all list_text_all pull_common pull_hf import input flow accept estimates warmup_studio thumbnails pages review scorecard export output prune push_hf clean_images clean_pdfs check studio
 
 help:
 	$(info Please use 'make <target>', where <target> is one of)
 	$(info )
-	$(info   install       the environment (uv sync): the code at the commits uv.lock records)
+	$(info   install       the environment (uv sync): the code at the commits uv.lock records; the keys checked (from .env or the)
+	$(info                 environment: GitHub's secrets), and Tesseract)
+	$(info   import        what is new: the crawler's records, the GRs not done yet (at most DAILY_OCR_PAGES=500 pages by OCR),)
+	$(info                 their PDFs, and what the runs before made that is not here; ALL=1: every GR and every result)
+	$(info                 stops when anything cannot be fetched)
+	$(info   daily         after import: the new GRs read, titled, put in their collections, their pictures and the)
+	$(info                 department's pages made; says what is not finished. Nothing from or to the dataset, no git)
+	$(info   weekly        instead of daily, once a week: the same, and every page again, for the other departments' new GRs)
+	$(info   push_hf       the results to the dataset, in one commit, never replacing a file there by less; DRY=1: only said)
 	$(info   upgrade       the code uv.lock pins (by tag: docflow, mahdept), then what it would run again and the samples)
 	$(info   dev           the local checkouts of the code over the pinned one, for building it (make install undoes it))
 	$(info   update_from_copier  the template's files, depts.yml's settings, the code's release (copier update), then the values)
 	$(info                 (commit first: copier needs a clean repo; one target with upgrade once both settle))
-	$(info   daily         the night's run (orgpedia/doc mahgrs.md §W23.2): the GRs not done yet, newest first, at most)
-	$(info                 DAILY_OCR_PAGES=500 pages by OCR; their PDFs alone fetched; build_doc_, build_glossary_ with the)
-	$(info                 new GRs' titles asked (paid, a fraction of a cent); their pictures and the pages; nothing)
-	$(info                 committed. Nothing when nothing is left)
+	$(info )
+	$(info The steps of these, and the rest:)
+	$(info   read, titles, pictures, pages, report    make daily's, in order)
 	$(info   list_recent   import/pdfs.txt: the department's GRs on HF of the current and the last month (its index))
 	$(info   list_all      import/pdfs.txt: every GR of the department on HF (its index, pdfs/$(dept)/$(dept)_index.tsv))
 	$(info   list_text_all import/pdfs.txt: only the GRs whose PDF is all text, by the crawler's pdfinfo: no scans, no image)
 	$(info                 pages, no old fonts; for a run with no OCR; set ocr: none in department.yml for it)
-	$(info   pull_common   the department's lists; the other departments' sheets (from HF))
+	$(info   pull_common   the other departments' sheets and scorecards (from HF))
 	$(info   pull_hf       what import/pdfs.txt lists, from the HF dataset Orgpedia/mahGRs into LFS/mahGRs/: the PDFs')
-	$(info                 months, the tasks' GovDoc files of those months, every paid answer of the department)
+	$(info                 months; and the department's results not here: the GovDoc files of those months, its paid)
+	$(info                 answers, lists and reports' rows)
 	$(info                 by the index: a month's few GRs by range requests, else its zip; each checked by its SHA-1)
 	$(info                 (PDFS_FROM=<folder>: the PDFs that folder has, linked when their SHA-1 agrees, copied with PDFS_COPY=1;)
-	$(info                 the rest listed and not fetched, unless PDFS_FETCH=1; DATASET_FROM=<folder>: the index and)
-	$(info                 the infos from a copy on this disk, no GovDoc file nor paid answer fetched: nothing from HF)
-	$(info   import        LFS/ into import/ (the listed PDFs checked by SHA-1, unique by content; the infos; the data) and export/)
+	$(info                 the rest listed and not fetched, unless PDFS_FETCH=1; DATASET_FROM=<folder>: everything but)
+	$(info                 the PDFs from a copy of the dataset on this disk)
+	$(info   arrange       LFS/ into import/ (the listed PDFs checked by SHA-1, unique by content; the infos; the data) and export/)
 	$(info                 (the tasks' earlier GovDoc files and paid answers); each task links its own input/ in make flow)
 	$(info   restamp       the GovDoc files moved to chains on the output, no step run (before flow, after an update))
 	$(info   flow          run every task, each making all the next one reads: $(tasks))
@@ -87,20 +94,26 @@ help:
 	$(info   export        each task's new GovDoc files moved to export/<task>/ and linked; status records and issues)
 	$(info   prune         the GRs taken off the dataset (by its index): what each task made of them, listed; APPLY=1 removes)
 	$(info                 them for good (status records, GovDoc files, edits); push_hf then drops them from the zips)
-	$(info   push_hf       export/ packed a month to a zip in LFS/, each task's index, uploaded with the lists; then commit)
 	$(info   clean_images  the page images sent to IndicOCR (flow/build_doc_/logs/, and its workspace), after push_hf and git commit)
 	$(info   clean_pdfs    the PDFs and import/pdfs.txt (not while build_doc_ has failed GRs); build_doc_ then waits)
-	$(info                 for make list_all pull_hf import; translate_ runs without them: make -C flow/translate_)
+	$(info                 for make import ALL=1; translate_ runs without them: make -C flow/translate_)
 	$(info   check         the samples against what is expected of them; every department.yml setting decided)
 	$(info   studio        Studio on build_doc_'s files, at its documents; edits go to flow/build_doc_/conf/)
 	$(info )
 	$(info Check the makefile to know exactly what each target is doing.)
 	@echo # dummy command
 
-# .env first: every target after this reads it (HF_TOKEN for the dataset, the Google project for Cloud Vision and Gemini)
+# The keys the runs need, from .env (every target after this reads it) or from the environment (GitHub's secrets): the
+# dataset's, IndicOCR's and, for its images, Modal's. Without Google's credentials only the titles are not asked
+keys := HF_TOKEN OCR_API_KEY MODAL_TOKEN_ID MODAL_TOKEN_SECRET
+google := $(or $(GOOGLE_APPLICATION_CREDENTIALS),$(HOME)/.config/gcloud/application_default_credentials.json)
 install: pyproject.toml
-	@test -f .env || { echo "install: no .env. Make it from env.example (cp env.example .env) and fill it in: HF_TOKEN, GOOGLE_CLOUD_PROJECT, DOCFLOW_BATCH_BUCKET"; exit 1; }
+	@missing="$(strip $(foreach k,$(keys),$(if $($(k)),,$(k))))"; test -z "$$missing" || \
+	  { echo "install: not set: $$missing (in .env, made from env.example, or in the environment)"; exit 1; }
+	@command -v tesseract > /dev/null || { echo "install: no tesseract (brew install tesseract tesseract-lang; apt install tesseract-ocr tesseract-ocr-mar)"; exit 1; }
+	@tesseract --list-langs | grep -qx mar || { echo "install: tesseract has no Marathi (brew install tesseract-lang; apt install tesseract-ocr-mar)"; exit 1; }
 	uv sync
+	@test -f "$(google)" || echo "install: no Google credentials here ($(google)): the new GRs' titles will not be asked"
 
 # The code is imported (template spec §G1a): docflow and GovDoc from orgpedia/doc, mahdept from template.mahdept,
 # pinned by tag in pyproject.toml (from copier.yml) and by commit in uv.lock (committed). A new release reaches the repo
@@ -140,14 +153,13 @@ update_from_copier:
 # docflow.md §N25). make pull_hf PDFS_FROM=<folder>: the listed PDFs that folder already has (at the dataset's paths,
 # without the department, or by name) are linked into LFS/mahGRs/pdfs/<dept>/<YYYY-MM>/ when their SHA-1 is the
 # index's; with PDFS_FROM nothing is fetched (a PDF not there fails the pull) unless PDFS_FETCH=1; PDFS_COPY=1 copies
-# instead of linking (else the folder must stay). DATASET_FROM=<folder>: a copy of the dataset's small files on this
-# disk (pdfs/<dept>/<dept>_index.tsv, revision.txt, infos/<dept>/<kind>/) read in place of HuggingFace's: with it and
-# PDFS_FROM, list_all and pull_hf ask nothing of HuggingFace (no GovDoc files nor paid answers fetched: those here
-# are used).
+# instead of linking (else the folder must stay). DATASET_FROM=<folder>: a copy of the dataset on this disk, or of a part
+# of it (pdfs/<dept>/<dept>_index.tsv, revision.txt, infos/<dept>/<kind>/, and what else it has at the dataset's paths),
+# read in place of HuggingFace's.
 list_recent list_all:
 	@test "$(kind)" != trial || { echo "$@: a trial's import/pdfs.txt is written by hand"; exit 1; }
 	@$(say) "$@: the department's index (pdfs/$(dept)/$(dept)_index.tsv) from $(or $(DATASET_FROM),$(HF_DATASET))"
-	@$(run) mahdept pull --index-only $(if $(DATASET_FROM),--dataset "$(DATASET_FROM)") $(if $(QUIET),> /dev/null)
+	@$(run) mahdept pull --index-only $(from) $(if $(QUIET),> /dev/null)
 	@$(run) mahdept list --$(subst list_,,$@) $(if $(QUIET),> /dev/null)
 
 # only the GRs whose PDF is all text, by the crawler's pdfinfo (mahgrs.md §W17): the scans, the PDFs with image pages or
@@ -155,55 +167,57 @@ list_recent list_all:
 list_text_all:
 	@test "$(kind)" != trial || { echo "$@: a trial's import/pdfs.txt is written by hand"; exit 1; }
 	@$(say) "$@: the department's index and pdfinfos from $(or $(DATASET_FROM),$(HF_DATASET))"
-	@$(run) mahdept pull --index-only $(if $(DATASET_FROM),--dataset "$(DATASET_FROM)") $(if $(QUIET),> /dev/null)
-	@test -n "$(DATASET_FROM)" || $(hf_get) --include "infos/$(dept)/pdfinfos/*" > /dev/null
+	@$(run) mahdept pull --index-only $(from) $(if $(QUIET),> /dev/null)
+	@$(run) mahdept fetch infos $(from) $(if $(QUIET),> /dev/null)
 	@$(run) mahdept list --text-all $(if $(QUIET),> /dev/null)
 
 pull_hf:
 	@test -f import/pdfs.txt || { echo "pull_hf: no import/pdfs.txt (make list_all or list_recent; a trial's by hand)"; exit 1; }
-	@mkdir -p import/src
-	@test -n "$(DATASET_FROM)" || for d in $$($(listed) | cut -d/ -f1 | sort -u); do \
-	  $(hf_get) --include "infos/$$d/*/*.jsonl" --exclude "infos/$$d/uploadinfos/*" > /dev/null || exit 1; \
-	done
-	@$(run) mahdept pull $(if $(DATASET_FROM),--dataset "$(DATASET_FROM)") $(if $(PDFS_FROM),--from "$(PDFS_FROM)") \
-	  $(if $(PDFS_COPY),--copy) $(if $(PDFS_FETCH),--fetch)
-ifdef DATASET_FROM
-	@$(say) "pull_hf: no GovDoc files nor paid answers fetched (DATASET_FROM: those in export/ and LFS/ are used)"
-else
-	@for t in $(tasks); do \
-	  f=LFS/mahGRs/govdocs/$(dept)/$$t/$(dept)_$${t}_files.txt; \
-	  $(hf_get) govdocs/$(dept)/$$t/$(dept)_$${t}_files.txt > /dev/null 2>&1 || continue; \
-	  $(listed) | cut -d/ -f2 | sort -u > import/src/months.txt; \
-	  while IFS=/ read -r m n; do test -e "export/$$t/$$n" || echo "$$m"; done < $$f | sort -u > import/src/lack.txt; \
-	  comm -12 import/src/months.txt import/src/lack.txt | sed "s|.*|govdocs/$(dept)/$$t/&.zip|"; \
-	done > import/src/fetch_govdocs.txt; rm -f import/src/months.txt import/src/lack.txt; \
-	k=$$(($$(wc -l < import/src/fetch_govdocs.txt))); \
-	$(say) "pull_hf: the tasks' GovDoc files of $$k months (those export/ lacks a file of)"; \
-	test $$k -eq 0 || xargs -n 200 $(hf_get) < import/src/fetch_govdocs.txt > /dev/null
-	@$(hf_get) --include "responses/$(dept)/*" $(if $(parent),--include "responses/$(parent)/*") > /dev/null 2>&1 || true
-	@$(say) "pull_hf: the department's paid answers (responses/$(dept)/$(if $(parent),$(parent_answers)))"
-	@$(hf_get) --include "rows/$(dept)/*" > /dev/null 2>&1 || true
-	@$(say) "pull_hf: the reports' rows (rows/$(dept)/: make import puts them in the tasks' cache/ when it has none)"
-endif
+	@$(run) mahdept fetch infos results --all $(from)
+	@$(run) mahdept pull $(from) $(if $(PDFS_FROM),--from "$(PDFS_FROM)") $(if $(PDFS_COPY),--copy) $(if $(PDFS_FETCH),--fetch)
 
-# The department's own lists (flow/<dept>/common/), and every other department's sheets (with their corrections) and
-# scorecard, so a name or sentence another department has translated is taken, not paid for again (orgpedia/doc
-# mahgrs.md §W15), and the scorecard compares (docflow.md §N19). make import links them into import/. Its paid answers
-# come with make pull_hf (responses/<dept>/).
+# Every other department's sheets (with their corrections) and scorecard, so a name or sentence another department has
+# translated is taken, not paid for again (orgpedia/doc mahgrs.md §W15), and the scorecard compares (docflow.md §N19);
+# and their GRs' facts, for the pages. make arrange links them into import/
 pull_common:
-	@$(say) "pull_common: $(dept)'s lists, the other departments' sheets, from $(HF_DATASET)"
-	@$(hf_get) > /dev/null --include "flow/$(dept)/common/*" $(if $(parent),--include "flow/$(parent)/common/*") \
-	  --include "flow/*/common/glossary/mr_en*.tsv" \
-	  --include "flow/*/common/memory/mr_en*.tsv" --include "flow/*/common/names/mr_en*.tsv" \
-	  --include "flow/*/common/abbreviations/mr_en*.tsv" --include "flow/*/common/scorecard.json"
+	@$(run) mahdept fetch others --all $(from)
+
+# Everything a run needs, from the dataset, the first thing of a night (the person, December 28; mahgrs.md §W23): make
+# daily and make weekly then fetch nothing. What is new is worked out here: the department's index and the crawler's
+# records; the GRs not done yet (no status record, or not done or skipped), newest first, whole GRs while the new ones'
+# pages by OCR (the pdfinfo's estimate) fit in DAILY_OCR_PAGES. Then their PDFs alone (range requests), and what the
+# earlier runs made that is not on this machine (mahdept fetch results: all of it on one that starts empty, nothing on
+# the one of the last run). The night's GRs are left in import/src/daily.pdfs.txt, for make daily, with those of a daily
+# that stopped before its end; import/pdfs.txt is again the whole list. ALL=1, or a trial: everything import/pdfs.txt
+# lists (every GR of the department; a trial's by hand), to run all of it again (make flow). Any failure stops it.
+DAILY_OCR_PAGES ?= 500
+import: $(if $(filter trial,$(kind)),import_all,$(if $(ALL),list_all import_all,import_new))
+import_all:
+	@$(MAKE) --no-print-directory pull_hf
+	@$(MAKE) --no-print-directory pull_common
+	@$(MAKE) --no-print-directory arrange
+
+night := import/src/daily.pdfs.txt
+import_new:
+	@test ! -f import/src/pdfs.all.txt || mv import/src/pdfs.all.txt import/pdfs.txt  # an import stopped half way
+	@mkdir -p import/src; test ! -f $(night) || mv $(night) import/src/daily.left.txt  # no list for make daily until this ends
+	@$(run) mahdept pull --index-only $(from) > /dev/null
+	@$(run) mahdept fetch infos others $(from)
+	@$(run) mahdept list --todo --max-ocr-pages $(DAILY_OCR_PAGES) > import/src/daily.list.txt; rc=$$?; cat import/src/daily.list.txt; exit $$rc
+	@trap 'mv import/src/pdfs.all.txt import/pdfs.txt' EXIT; \
+	if test -s import/pdfs.txt; then \
+	  $(run) mahdept fetch results $(from) && $(run) mahdept pull $(from) && \
+	  $(MAKE) --no-print-directory arrange > import/src/daily.import.log || exit 1; \
+	fi; \
+	touch import/src/daily.left.txt; sort -u import/pdfs.txt import/src/daily.left.txt > $(night) && rm import/src/daily.left.txt
 
 # LFS/ into import/ (the listed PDFs, checked against the index's SHA-1 and unique by content; the infos) and into
 # export/ (the tasks' earlier GovDoc files and paid answers, out of their zips); the flow's data. The tasks link their
 # own input/. A dataset in the old layout (no index) is refused, with what to pull.
-import:
+arrange:
 	$(run) mahdept import
 	$(run) mahdept data
-input: import  # the old name (a repo made before November 18)
+input: arrange  # the old name (a repo made before November 18)
 
 .PHONY: $(addprefix flow/,$(tasks))
 # the GovDoc files of build_doc_ and translate_ moved to chains on the output (orgpedia/doc docflow.md §P7): no step
@@ -230,48 +244,58 @@ estimates:
 flow/build_glossary_: flow/build_doc_
 flow/translate_: flow/build_glossary_
 
-# The night's run (orgpedia/doc mahgrs.md §W23.2). From HuggingFace, the department's index and the crawler's records
-# (urlinfos, pdfinfos: what is new, and how many pages it has to read) and nothing else: its GovDoc files and paid
-# answers are this repo's own until the dataset is pushed nightly (§W23.8; then make pull_hf here instead). The GRs not
-# done yet (no status record, or not done or skipped), newest first, whole GRs while the new ones' pages by OCR (the
-# pdfinfo's estimate) fit in DAILY_OCR_PAGES; only their PDFs fetched (range requests) and imported, the full list put back.
-# build_doc_ sends no OCR batch costing more than DAILY_OCR_PAGES pages would (a guard against a mistake) and waits
-# DAILY_WAIT for its batches (a GR still waiting is taken up the next night); then its export, build_glossary_, the
-# titles its new GRs need asked (paid, by batch: about $$0.0002 a GR, refused over DAILY_TITLES_DOLLARS) and put in,
-# the export, and the night's GRs' text grades (mahdept grades: import/src/daily.grades.tsv, the amber and red ones,
-# for review: Cloud Vision reads no new page since December 23); then the new GRs' pictures and the department's pages
-# (make pages: from the dataset the crawler's archive.org records and the other departments' GRs' facts, for the links;
-# the department's own facts written for them and the dataset). No git in make (the person's rule, December 23):
-# scripts/run_daily.sh in the template's repo commits ("daily <date>") and pushes the pages.
-# Never an update from copier. Its last line says what it did.
-DAILY_OCR_PAGES ?= 500
+# The night's run, after make import (orgpedia/doc mahgrs.md §W23): its steps are targets of their own, called in order.
+# Nothing is fetched from the dataset nor sent to it, and no git (the person's rules, December 23 and 28); OCR and the
+# titles go to their services, paid. A GR whose OCR or title is not back does not hold up the others: it is said at the
+# end (report) and taken up by the next night's import.
+#   read      build_doc_ on the night's GRs: no OCR batch costing more than DAILY_OCR_PAGES pages would (a guard against a
+#             mistake), DAILY_WAIT at most for the batches; then build_glossary_: its lists, each new GR's collections
+#             (the schemes and institutions its title or subject names); the text grades (import/src/daily.grades.tsv: the
+#             amber and red GRs, for review)
+#   titles    a title for the new GRs whose portal title is no use (by batch, about $$0.0002 a GR; refused over
+#             DAILY_TITLES_DOLLARS), put in the lists
+#   pictures  page 1 of each new GR
+#   pages     the department's pages, linked to the other departments' GRs by the facts make import fetched
+#   report    one line, "daily: ...", and what is not finished
+# weekly: instead of daily, once a week: the pages made again even when the department has no new GR, since another
+# department's new GR may cite one of its own
 DAILY_WAIT ?= 30m
 DAILY_TITLES_DOLLARS ?= 0.25
 daily:
-	@test "$(kind)" != trial || { echo "daily: a trial is run by hand"; exit 1; }
-	@test ! -f import/src/pdfs.all.txt || mv import/src/pdfs.all.txt import/pdfs.txt  # a night stopped half way
-	@mkdir -p import/src
-	@$(run) mahdept pull --index-only > /dev/null
-	@$(hf_get) --include "infos/$(dept)/urlinfos/*.jsonl" --include "infos/$(dept)/pdfinfos/*.jsonl" > /dev/null
-	@env -u DATASET_FROM $(run) mahdept list --todo --max-ocr-pages $(DAILY_OCR_PAGES) | tee import/src/daily.list.txt
-	@if test -s import/pdfs.txt; then \
-	  trap 'mv import/src/pdfs.all.txt import/pdfs.txt' EXIT; \
-	  cp import/pdfs.txt import/src/daily.pdfs.txt; \
-	  $(run) mahdept pull > import/src/daily.pull.log && \
-	  $(MAKE) --no-print-directory import > import/src/daily.import.log; \
-	else mv import/src/pdfs.all.txt import/pdfs.txt; : > import/src/daily.pdfs.txt; fi
-	@if grep -q '^0 of ' import/src/daily.list.txt; then echo "daily: nothing to read"; exit 0; fi; \
-	cost=$$(awk 'BEGIN {printf "%.2f", $(DAILY_OCR_PAGES) * 0.0004 + 0.05}'); \
-	$(run) make -C flow/build_doc_ BATCH_WAIT=$(DAILY_WAIT) MAX_COST=$$cost QUIET=1 && \
-	$(run) make -C flow/build_doc_ export QUIET=1 > /dev/null && \
-	$(run) make -C flow/build_glossary_ flow QUIET=1 && \
-	{ $(run) make -C flow/build_glossary_ batch_titles MAX_DOLLARS=$(DAILY_TITLES_DOLLARS) || echo "daily: the titles not asked (above)"; } && \
-	$(run) make -C flow/build_glossary_ flow QUIET=1 && \
-	$(run) make -C flow/build_glossary_ export QUIET=1 > /dev/null && \
-	$(run) mahdept grades > import/src/daily.grades.txt && \
-	{ $(run) mahdept thumbnails > import/src/daily.pages.log 2>&1 || echo "pictures: not all drawn" >> import/src/daily.pages.log; } && \
-	{ $(MAKE) --no-print-directory pages >> import/src/daily.pages.log 2>&1 || echo "pages: not all made (import/src/daily.pages.log)" >> import/src/daily.pages.log; } && \
-	echo "daily: $$(head -1 import/src/daily.list.txt); $$(cat import/src/daily.grades.txt); $$(tail -1 import/src/daily.pages.log); failed $$(cat flow/build_doc_/failed.txt 2>/dev/null | grep -c . || true), waiting for OCR $$(cat flow/build_doc_/waiting.txt 2>/dev/null | grep -c . || true)"
+	@test -f $(night) || { echo "daily: make import first (it works out what is new)"; exit 1; }
+	@rm -f import/src/unfinished.txt
+	@if test -s $(night); then $(MAKE) --no-print-directory read titles pictures pages report; else echo "daily: nothing to read"; fi
+
+weekly:
+	@test -f $(night) || { echo "weekly: make import first (it works out what is new)"; exit 1; }
+	@rm -f import/src/unfinished.txt
+	@if test -s $(night); then $(MAKE) --no-print-directory read titles pictures; fi
+	@$(MAKE) --no-print-directory pages report
+
+read:
+	@$(run) make -C flow/build_doc_ BATCH_WAIT=$(DAILY_WAIT) QUIET=1 \
+	  MAX_COST=$$(awk 'BEGIN {printf "%.2f", $(DAILY_OCR_PAGES) * 0.0004 + 0.05}')
+	@$(run) make -C flow/build_doc_ export QUIET=1 > /dev/null
+	@$(run) make -C flow/build_glossary_ flow QUIET=1
+	@$(run) make -C flow/build_glossary_ export QUIET=1 > /dev/null
+	@$(run) mahdept grades > import/src/daily.grades.txt
+
+titles:
+	@$(run) make -C flow/build_glossary_ batch_titles MAX_DOLLARS=$(DAILY_TITLES_DOLLARS) QUIET=1 || \
+	  echo "the titles not asked" >> import/src/unfinished.txt
+	@$(run) make -C flow/build_glossary_ export QUIET=1 > /dev/null
+
+pictures:
+	@$(run) mahdept thumbnails || echo "a picture not drawn" >> import/src/unfinished.txt
+
+report:
+	@n=$$(grep -c . $(night)); \
+	for f in failed waiting; do test ! -s flow/build_doc_/$$f.txt || \
+	  echo "$$f: $$(sed 's/\.pdf.*//' flow/build_doc_/$$f.txt | head -20 | tr '\n' ' ')" >> import/src/unfinished.txt; done; \
+	grep -o 'over the limit alone: .*' import/src/daily.list.txt >> import/src/unfinished.txt; \
+	test ! -s import/src/unfinished.txt || { echo "not finished:"; sed 's/^/  /' import/src/unfinished.txt; }; \
+	echo "daily: $$n GRs$$(test $$n -eq 0 || echo "; $$(cat import/src/daily.grades.txt)"); failed $$(cat flow/build_doc_/failed.txt 2>/dev/null | grep -c .), waiting for OCR $$(cat flow/build_doc_/waiting.txt 2>/dev/null | grep -c .)$$(test ! -s import/src/unfinished.txt || echo '; not all finished (above)')"
+	@mv $(night) import/src/daily.done.txt; rm -f import/src/unfinished.txt
 
 # build_doc_'s page images rendered in advance for Studio, the GRs from FROM on (default 2020): make warmup_studio FROM=2010
 warmup_studio:
@@ -282,14 +306,12 @@ warmup_studio:
 thumbnails:
 	@$(run) mahdept thumbnails $(if $(PDFS_FROM),--pdfs "$(PDFS_FROM)")
 
-# the GRs' web pages in docs/ (orgpedia/doc mahgrs.md §W20; mahdept.pages). From HuggingFace first: the crawler's
-# archive.org records (a GR's copy there) and what the other departments published of their GRs (rows/*/pages/, for the
-# links between departments; a department's own folder beside this one is read first when it is there). Its own GRs'
-# facts written to LFS/mahGRs/rows/$(dept)/pages/, for them and the dataset (make push_hf). Nothing paid, committed or pushed
+# the GRs' web pages in docs/ (orgpedia/doc mahgrs.md §W20; mahdept.pages), linked to the other departments' GRs by what
+# each published of them (its folder beside this one, else LFS/mahGRs/rows/<dept>/pages/, which make import fetches, with
+# the crawler's archive.org records). Its own GRs' facts written to LFS/mahGRs/rows/$(dept)/pages/, for them and the
+# dataset (make push_hf). Nothing paid, fetched, committed or pushed
 pages:
-	@test -n "$(DATASET_FROM)" || $(hf_get) --include "infos/$(dept)/archiveinfos/*.jsonl" \
-	  --include "rows/*/pages/*" --exclude "rows/$(dept)/*" > /dev/null 2>&1 || true
-	@$(run) mahdept pages
+	@$(run) mahdept pages || echo "pages: not all made" >> import/src/unfinished.txt
 
 # what a person reviews, in the browser (the task's make review; nothing is run): build_doc_'s scorecard in Studio,
 # or TASK=build_glossary_ (the candidate names), TASK=translate_ (the pilot's page)
@@ -307,7 +329,9 @@ output: export  # the old name
 # export/ into LFS/ (mahdept push: each task's GovDoc files a zip a month of the GR's date, govdocs/<dept>/<task>/, and
 # its paid answers a zip a month they were paid for, responses/<dept>/<task>/; stored, names sorted, times fixed, so an
 # unchanged month is not uploaded again), then up, with the department's lists, in one commit (mahdept upload: the
-# dataset has the old set or the new one, never a mix). It refuses while a task's output/
+# dataset has the old set or the new one, never a mix), and never a file there replaced by less: a machine that started
+# empty has only some months, and adds to the dataset's own lists (mahdept.upload says what it compares). DRY=1: what it
+# would upload, and the checks. It refuses while a task's output/
 # holds a large file of its own (make export first). It must succeed before git commit (orgpedia/doc docflow.md
 # §N12). Needs HF_TOKEN with write access.
 # The GRs the crawler took off the dataset (an empty or corrupt PDF: no hfinfo success, or to_remove; orgpedia/doc
@@ -328,11 +352,11 @@ size:
 # push_hf_all.py does (PENDING C6)
 push_hf: size
 	@test "$(kind)" != trial || { echo "push_hf: a trial never pushes"; exit 1; }
-	@test -n "$(HF_TOKEN)" || { echo "push_hf: HF_TOKEN is not set (.env)"; exit 1; }
+	@test -n "$(HF_TOKEN)$(DRY)" || { echo "push_hf: HF_TOKEN is not set (.env)"; exit 1; }
 	@test -z "$$(find flow/*/output -path 'flow/*/output/collections' -prune -o -type f ! -name '*.status.json' ! -name set_aside.txt ! -name .DS_Store -print 2>/dev/null | head -1)" || \
 	  { echo "push_hf: a task's output/ still holds files of its own (GovDoc files, lists): make export first"; exit 1; }
 	$(run) mahdept push
-	$(run) mahdept upload $(HF_DATASET)
+	$(run) mahdept upload $(if $(DRY),--dry-run) $(HF_DATASET)
 
 # Space, for running the departments one after another (after push_hf and git commit). clean_images: the page images
 # sent to IndicOCR (flow/build_doc_/logs/deferred.jsonl.files/, about 0.6 MB a page) and build_doc_'s workspace on the
@@ -341,7 +365,7 @@ push_hf: size
 # not deleted (a batch still running) is said, not a failure: the API deletes it after 7 days without activity. clean_pdfs: the PDFs (import/pdfs/, import/pdfs.txt,
 # LFS/mahGRs/pdfs/<dept>/: links when pull_hf had PDFS_FROM, else the archives fetched and the PDFs taken out of them),
 # not while build_doc_ has GRs failed or waiting for IndicOCR (flow/build_doc_/failed.txt: they need their PDFs). With
-# import/pdfs.txt gone build_doc_ does not run (make list_all pull_hf import first): translate_ still runs in its own
+# import/pdfs.txt gone build_doc_ does not run (make import ALL=1 first): translate_ still runs in its own
 # folder (make -C flow/translate_), reading build_doc_'s GovDoc files in export/, never the PDFs.
 clean_images:
 	cd flow/build_doc_ && uv run --no-sync docflow batch src/flow.yml --delete \
@@ -355,7 +379,7 @@ clean_pdfs:
 	@for p in LFS LFS/mahGRs LFS/mahGRs/pdfs LFS/mahGRs/pdfs/$(dept) import import/pdfs; do test ! -L $$p || \
 	  { echo "clean_pdfs: $$p is a link (it may lead to PDFs kept elsewhere): remove what it holds by hand"; exit 1; }; done
 	rm -rf import/pdfs import/pdfs.txt LFS/mahGRs/pdfs/$(dept)
-	@$(say) "clean_pdfs: the PDFs and import/pdfs.txt removed; before build_doc_ runs again: make list_all pull_hf import"
+	@$(say) "clean_pdfs: the PDFs and import/pdfs.txt removed; before build_doc_ runs again: make import ALL=1"
 
 check:
 	$(foreach t,$(tasks),$(run) make -C flow/$t check;)

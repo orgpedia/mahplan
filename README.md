@@ -50,12 +50,26 @@ LFS/mahGRs/                           the HF dataset Orgpedia/mahGRs at its own 
                                       govdocs/mahplan/, responses/mahplan/, flow/mahplan/common/ (the lists)
 ```
 
-## Running it
+## The daily run
+
+```sh
+make install          # the code; the keys, from .env or the environment
+make import           # from the dataset: the GRs not read yet, their PDFs, and the results that are not here
+make daily            # the new GRs read and titled, their pictures and the pages made (make weekly, once a week: every page)
+make push_hf          # the results to the dataset, in one commit (DRY=1: only said)
+```
+
+Each does one thing. `make import` is the only one that downloads the dataset's files and `make push_hf` the only one that
+uploads to it; none uses git: the commit and the push are the person's or the workflow's. It works from an empty
+folder (`git clone`, then these four). `make import` stops when anything cannot be fetched; `make daily` finishes the GRs it can and
+lists the others in `import/src/unfinished.txt`.
+
+## A first run, or every GR again
 
 ```sh
 cp env.example .env                             # then fill it in: make install refuses without it
-make install                                    # uv sync
-make list_all pull_hf pull_common import         # every GR on the dataset (make list_recent for the current and the last month)
+make install                                    # the code uv.lock pins; the keys and Tesseract checked
+make import ALL=1                               # every GR on the dataset, and what was made of them before
                                                 # then decide the nulls in the template's depts.yml, commit it,
                                                 # make update_from_copier
 make flow                                       # every task, each making all the next one reads: build_doc_,
@@ -70,4 +84,4 @@ make check                                      # the samples against src/expect
 ```
 
 `make` alone lists the targets. The targets say briefly what they did; `QUIET=1` (the scheduled jobs) leaves only
-the errors: `make QUIET=1 list_recent pull_hf import flow export push_hf`.
+the errors: `make QUIET=1 import daily push_hf`.

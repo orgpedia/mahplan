@@ -13,17 +13,15 @@ This repo was made from `orgpedia/template.mahdept` (its `spec.md`; each task's 
 * **The department's own values are settings, never code:** they live in the department's entry in the template's `depts.yml` (`~/orgpedia/mahnew/template.mahdept/depts.yml`), which copier renders into `department.yml` (`null`: not decided yet, and `make flow` refuses to start; `[]`: decided, none). You propose, the person decides, then you write their decision in `depts.yml`, commit the template, and run `make update_from_copier` here; never edit `department.yml`. `flow.yml` is the same in every department and takes the values from its `conf/values.yml`, which `mahdept values` writes from `department.yml` before every docflow command (the commands run in a task read the settings there too); never edit either by hand. Nothing is set for one GR. A difficult GR goes in `flow.yml`'s `exclude` with a reason, only with the person's agreement.
 * **Money:** Cloud Vision (scanned pages) and Gemini (translation) cost money. Before any run that may call them, give the person the count and the cost and wait for a yes. Gemini goes by batch only (`DOCFLOW_DEFER`, then `docflow batch`). `DOCFLOW_CACHE_ONLY=gcv,gemini` makes a run that cannot pay: a call not already answered fails instead.
 * **Don't look at page images.** Find things with code and counts; when the person must look, make them a sheet (a TSV or a page of samples) to mark.
-* **Reuse first.** Another department's translation of a name or sentence is taken, not paid for again (`make pull_common` fetches their sheets).
+* **Reuse first.** Another department's translation of a name or sentence is taken, not paid for again (`make import ALL=1` fetches their sheets).
 * **Never push** (`make push_hf`) without the person's yes.
 
 ## 1. The GRs
 
 ```
 make install
-make list_all        # import/pdfs.txt from the department's files list on the dataset
-make pull_hf         # the PDFs it lists, the GovDoc files and paid answers it has, from the dataset (PDFS_FROM=<folder>: PDFs a folder here has, linked)
-make pull_common     # the department's lists, if any; the other departments' sheets
-make import          # PDFs ready, the flow's links, its data (empty lists to begin with)
+make import ALL=1    # every GR on the dataset (import/pdfs.txt), their PDFs (PDFS_FROM=<folder>: those a folder here has, linked), what was
+                     # made of them before, the other departments' sheets; the flow's data (empty lists to begin with)
 ```
 
 Record in `status.md`: GRs listed, PDFs found, missing (`import/src/missing.txt`), over the page limit (the status records in `flow/build_doc_/output/` whose `status` is `skipped`, after `make flow`), by year group (before 2010, 2010–2019, from 2020).
@@ -34,7 +32,7 @@ Record in `status.md`: GRs listed, PDFs found, missing (`import/src/missing.txt`
 
 * **Masthead names:** the department line under "महाराष्ट्र शासन" at the top of its GRs, every name it has had (old and new), in Marathi, newest first. Propose what you can find with counts; the person often knows the old names. If they cannot be settled yet, the person may decide `[]` for the first run: the patterns that need a name then match nothing, and the names set later (step 4) re-run only the steps that use them.
 * **GRs to set aside:** a kind of document of its own (Finance's: lottery results), by a word in the subject or the portal's title. Count the titles each candidate word matches. `[]` if there is none.
-* **Page limit:** 20, as for every department, unless the person decides otherwise (it is already set: `make import` needed it).
+* **Page limit:** 20, as for every department, unless the person decides otherwise (it is already set: `make import` needs it).
 
 Put them in `review/setup/values.md` with counts and examples. **Stop for the person's decision**, write it into the department's entry in `depts.yml` (commit the template, `make update_from_copier`), and check with `make check` (it says what is still undecided).
 
@@ -59,7 +57,7 @@ make check                  # the samples; every department.yml setting decided 
 make review                 # the scorecard in Studio, for the person (it runs nothing)
 ```
 
-The other departments' scorecards come with `make pull_common` and `make import` (each department's `make push_hf` uploads its own); `mahdept report scorecard --against <file>` compares with another. `make flow` writes it (`flow/build_doc_/review/setup/scorecard.txt`, about 30 lines; read only that, not the GRs; `make review` opens the page in Studio for the person). It gives each measure, as a count and its share, for the department and by year group beside Finance's, and flags (`!`) where this department is worse by 5 points or more: text (scans, OCR, characters not converted), fields and sections missing, sections found without their heading, tables, and two truths for every GR: the issue date read against the portal's date, the GR code read against the portal's code.
+The other departments' scorecards come with `make import ALL=1` (each department's `make push_hf` uploads its own); `mahdept report scorecard --against <file>` compares with another. `make flow` writes it (`flow/build_doc_/review/setup/scorecard.txt`, about 30 lines; read only that, not the GRs; `make review` opens the page in Studio for the person). It gives each measure, as a count and its share, for the department and by year group beside Finance's, and flags (`!`) where this department is worse by 5 points or more: text (scans, OCR, characters not converted), fields and sections missing, sections found without their heading, tables, and two truths for every GR: the issue date read against the portal's date, the GR code read against the portal's code.
 
 For each flag, find the cause with code and counts, not by reading pages: `review/setup/scorecard/<measure>.tsv` lists the GRs behind it with their text; the issues' details (`logs/info.issues.tsv`) have the lines (for a section found without its heading: how those lines begin, counted). A cause that touches many GRs (20 or more, or likely in other departments: a heading this department words differently, a list taken for an annexure) goes to `problems.md` with the lines' form, the GRs it touches and a proposed pattern. The person decides; fixes come through the template, measured on this department and Finance before they are committed. A field missing in a handful of GRs of one kind (letters, Gazette pages, old scans) is not a pattern: it goes to the person's queue (step 6). The scorecard counts what the GRs' text gave; the export fills the issue date and GR code from the portal where the text has none (`"from": "listing"`). `mahdept report sections|values|tables|lists` say more about one part when needed.
 
@@ -80,7 +78,7 @@ make -C flow/build_glossary_ batch     # paid: the names and sentences left, the
 make -C flow/build_glossary_ export    # the new list files to export/build_glossary_/, linked
 # then, in the department's entry in depts.yml: data: {profiles: mh_gr-1, registry: "<today>", memory: "<today>"},
 # commit the template, make update_from_copier
-make import && make flow               # build_doc_ and translate_ link the versions they pin
+make arrange && make flow              # build_doc_ and translate_ link the versions they pin
 ```
 
 Report: names and sentences, how many reused (and from which departments), how many translated here, how many the person left out, conflicts (`conflicts.tsv`). The sheets themselves are never edited.
